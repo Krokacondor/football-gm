@@ -4,7 +4,7 @@ import { CITIES, NICKNAMES } from './data/teams.js';
 import { overall } from './overall.js';
 import { generatePlayer, personName, type Player } from './player.js';
 
-export interface TeamColors { primary: string; secondary: string; text: string }
+export interface TeamColors { primary: string; secondary: string; text: string; secondaryText: string }
 type OffenseSlot = 'QB' | 'RB' | 'FB' | 'WR1' | 'WR2' | 'WR3' | 'TE1' | 'TE2' | 'LT' | 'LG' | 'C' | 'RG' | 'RT';
 type SpecialSlot = 'K' | 'P' | 'LS' | 'KR' | 'PR' | 'H';
 export interface DepthChart {
@@ -74,8 +74,10 @@ function fillUnit<S extends string>(players: Player[], slots: [S, Position][]): 
     used.add(starter.id);
     out[slot] = [starter.id, ...order.filter(p => p.id !== starter.id && !used.has(p.id)).map(p => p.id)];
   }
-  return out;
+  return Object.fromEntries(slots.map(([slot]) => [slot, out[slot]])) as Record<S, string[]>;
 }
+
+const reorder = <S extends string>(unit: Record<S, string[]>, order: S[]) => Object.fromEntries(order.map(s => [s, unit[s]])) as Record<S, string[]>;
 
 export function buildDepthChart(players: Player[], front: '4-3' | '3-4'): DepthChart {
   const returners = players.filter(p => ['RB', 'WR', 'CB'].includes(p.position))
@@ -83,7 +85,8 @@ export function buildDepthChart(players: Player[], front: '4-3' | '3-4'): DepthC
   const ids = (pos: Position) => ranked(players, pos).map(p => p.id);
   const punters = ids('P'), kickers = ids('K');
   return {
-    offense: fillUnit(players, OFFENSE_SLOTS),
+    // FB is filled last so a roster without a fullback never pulls a line or tight end starter into it.
+    offense: reorder(fillUnit(players, [...OFFENSE_SLOTS.filter(([s]) => s !== 'FB'), ['FB', 'FB']]), OFFENSE_SLOTS.map(([s]) => s)),
     defense: fillUnit(players, DEFENSE_SLOTS[front]),
     special: { K: kickers, P: punters, LS: ids('LS'), KR: returners.slice(0, 3), PR: returners.slice(0, 3), H: [punters[0], kickers[0]] },
   };
@@ -114,7 +117,8 @@ const hsl = (h: number, s: number, l: number): string => {
   return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
 };
 const FIELD = '#1d4a2c';
-const PALETTE: readonly string[] = [0.32, 0.45, 0.58, 0.7].flatMap(l => Array.from({ length: 30 }, (_, i) => hsl(i * 12, 0.68, l)))
+const MIN_TEAM_DISTANCE = 20;
+const PALETTE: readonly string[] = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8].flatMap(l => [0.5, 0.85].flatMap(sat => Array.from({ length: 36 }, (_, i) => hsl(i * 10, sat, l))))
   .filter(c => contrastRatio(c, FIELD) >= 1.6 && colorDistance(c, FIELD) > 20
     && Math.max(contrastRatio(c, '#ffffff'), contrastRatio(c, '#000000')) >= 4.5);
 const textOn = (hex: string) => (contrastRatio('#ffffff', hex) >= contrastRatio('#000000', hex) ? '#ffffff' : '#000000');
@@ -124,12 +128,12 @@ export function generateTeams(rng: Rng, count: 16 | 32): TeamIdentity[] {
   const primaries: string[] = [];
   for (const c of rng.shuffle(PALETTE)) {
     if (primaries.length === count) break;
-    if (primaries.every(p => colorDistance(p, c) > 12)) primaries.push(c);
+    if (primaries.every(p => colorDistance(p, c) >= MIN_TEAM_DISTANCE)) primaries.push(c);
   }
   if (primaries.length < count) throw new Error('palette too small for distinct team colors');
   return cities.map(([city, abbreviation], i) => {
     const primary = primaries[i];
     const secondary = rng.shuffle(PALETTE).find(c => colorDistance(c, primary) > 35) ?? '#ffffff';
-    return { id: `T${String(i + 1).padStart(2, '0')}`, city, nickname: nicknames[i], abbreviation, colors: { primary, secondary, text: textOn(primary) } };
+    return { id: `T${String(i + 1).padStart(2, '0')}`, city, nickname: nicknames[i], abbreviation, colors: { primary, secondary, text: textOn(primary), secondaryText: textOn(secondary) } };
   });
 }

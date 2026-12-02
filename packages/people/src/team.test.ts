@@ -80,3 +80,21 @@ test('starters play their own position whenever the roster has one', () => {
     }
   }
 });
+
+test('a missing fullback never steals a starter from the line or tight ends', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const ps = buildRoster(createRng(seed), 't', '4-3', { ...prefs(seed, 'OC'), passRate: 0.65 }), d = buildDepthChart(ps, '4-3');
+    const best = (pos: 'OT' | 'OG' | 'C' | 'TE', n: number) => ps.filter(p => p.position === pos).sort((a, b) => overall(b.ratings, pos) - overall(a.ratings, pos) || a.id.localeCompare(b.id)).slice(0, n).map(p => p.id).sort();
+    expect([d.offense.LT[0], d.offense.RT[0]].sort()).toEqual(best('OT', 2));
+    expect([d.offense.LG[0], d.offense.RG[0]].sort()).toEqual(best('OG', 2));
+    expect([d.offense.C[0]]).toEqual(best('C', 1));
+    expect([d.offense.TE1[0], d.offense.TE2[0]].sort()).toEqual(best('TE', 2));
+  }
+});
+test.each([16, 32] as const)('team colors are clearly distinct and both colors carry readable text at %i', (n) => {
+  for (let seed = 1; seed <= 150; seed++) {
+    const ts = generateTeams(createRng(seed), n);
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) expect(colorDistance(ts[i].colors.primary, ts[j].colors.primary)).toBeGreaterThanOrEqual(20);
+    for (const t of ts) expect(contrastRatio(t.colors.secondaryText, t.colors.secondary)).toBeGreaterThanOrEqual(4.5);
+  }
+});
