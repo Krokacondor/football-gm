@@ -1,0 +1,125 @@
+import { createRng } from '@fgm/core';
+import type { SituationTag, Team } from '@fgm/people';
+import { defenseLineup, makeActor, offenseLineup, type Actor } from './actors.js';
+import { CheckLog, type Check } from './checks.js';
+import { DT, MAX_PLAY_SECONDS } from './constants.js';
+import { stepWorld, type World } from './engine.js';
+import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
+import { resolveFront } from './playbook/core.js';
+import { mirrorFormation, type DefenseCall, type Library, type OffensePlay } from './playbook/schema.js';
+import { effective } from './ratings.js';
+import { setupPlay } from './setup.js';
+
+export interface PlayInput {
+  offense: Team; defense: Team; play: OffensePlay; call: DefenseCall;
+  /** Run the play mirrored (to the offense's left). */
+  flip: boolean;
+  /** Offense's yard line, 1..99 measured from its own goal line. */
+  losX: number;
+  /** Ball's lateral position: a hash (±3.08) or between them. */
+  losY: number;
+  down: 1 | 2 | 3 | 4; distance: number;
+  fatigue: ReadonlyMap<string, number>; library: Library; seed: number;
+  /** Extra situation tags (e.g. 'road' for the visiting offense). */
+  tags?: SituationTag[];
+}
+export interface Frame { t: number; pos: Float32Array; ball: [number, number, number]; holder: number }
+export type PlayEnd = 'tackle' | 'outOfBounds' | 'touchdown' | 'incomplete' | 'interception' | 'fumble' | 'sack' | 'throwaway' | 'timeout';
+export interface PlayOutcome {
+  end: PlayEnd; yards: number; spotX: number; possessionChange: boolean;
+  ballCarrier?: string; passer?: string; target?: string; tackler?: string;
+  stats: { rushAtt?: string; passAtt?: string; completion?: boolean; sack?: boolean; int?: string; fumbleLost?: boolean; passYards?: number };
+}
+export interface PlayResult {
+  actors: Actor[]; frames: Frame[]; events: { t: number; kind: string; actor?: string }[]; checks: Check[];
+  outcome: PlayOutcome; deadAt: number; fatigueGain: Record<string, number>;
+}
+
+const PRE_SNAP = 1.2, POST_WHISTLE = 1.4;
+const LINEMEN = new Set(['OT', 'OG', 'C', 'IDL', 'EDGE']);
+
+function situationTags(i: PlayInput): SituationTag[] {
+  const t: SituationTag[] = [...(i.tags ?? [])];
+  if (i.down === 3) t.push('thirdDown');
+  if (i.losX >= 80) t.push('redZone');
+  return t;
+}
+
+export function buildWorld(i: PlayInput): World {
+  const formation0 = i.library.formations.find(f => f.id === i.play.formationId)!;
+  const formation = i.flip ? mirrorFormation(formation0) : formation0;
+  const off = alignOffense(formation, i.losY), ranks = receiverRanks(off, i.losY);
+  const is34 = 'NT' in i.defense.depth.defense;
+  const front = resolveFront(i.library, i.call, is34), def = alignDefense(front, i.call, off, ranks, i.losY);
+  const oLine = offenseLineup(i.offense, formation.personnel, i.fatigue), dLine = defenseLineup(i.defense, i.call.front, i.fatigue);
+  const actors = [
+    ...off.map(a => makeActor(oLine.get(a.slot)!, 'O', a.slot, a.x, a.y, i.fatigue.get(oLine.get(a.slot)!.id) ?? 0)),
+    ...def.map(a => makeActor(dLine.get(a.slot)!, 'D', a.slot, a.x, a.y, i.fatigue.get(dLine.get(a.slot)!.id) ?? 0)),
+  ];
+  const w: World = {
+    t: 0, rng: createRng(i.seed), actors, byId: new Map(actors.map(a => [a.id, a])), brains: new Map(),
+    ball: { mode: 'snap', x: 0, y: i.losY, z: 0.5, holder: null }, log: undefined as unknown as CheckLog, events: [],
+    play: i.play, call: i.call, losY: i.losY, tags: situationTags(i), blocks: [], hist: new Map(),
+    carrier: null, scramble: false, dead: null, deadAt: 0, systems: [],
+    shared: { front, ranks, offAlign: off, defAlign: def, goalX: 100 - i.losX, flip: i.flip, formationUnder: formation.under },
+  };
+  w.log = new CheckLog(() => w.t);
+  return w;
+}
+
+const snap = (w: World, t: number): Frame => {
+  const pos = new Float32Array(44);
+  w.actors.forEach((a, k) => { pos[2 * k] = a.x; pos[2 * k + 1] = a.y; });
+  return { t: Math.round(t * 1e6) / 1e6, pos, ball: [w.ball.x, w.ball.y, w.ball.z], holder: w.ball.holder ? w.actors.indexOf(w.ball.holder) : -1 };
+};
+
+function outcomeOf(w: World, i: PlayInput): PlayOutcome {
+  const end = (w.dead ?? 'timeout') as PlayEnd, qb = w.byId.get('O:QB')!;
+  const thrown = w.events.some(e => e.kind === 'throw'), threw = thrown || w.events.some(e => e.kind === 'throwaway');
+  const c = w.carrier, stats: PlayOutcome['stats'] = {};
+  if (i.play.kind === 'run' && w.events.some(e => e.kind === 'handoff')) stats.rushAtt = w.byId.get('O:RB')!.playerId;
+  if (w.scramble) stats.rushAtt = qb.playerId;
+  if (thrown) stats.passAtt = qb.playerId;
+  const target = w.shared.target ? w.byId.get(w.shared.target as string) : undefined;
+  let yards = 0, possessionChange = false, endX = 0;
+  if (end === 'incomplete' || end === 'throwaway') { yards = 0; endX = 0; }
+  else if (end === 'interception') {
+    const d = w.ball.holder!; possessionChange = true; endX = d.x; stats.int = d.playerId; yards = 0;
+  } else {
+    const holder = c ?? qb;
+    endX = end === 'touchdown' ? 100 - i.losX : holder.x;
+    yards = Math.round(endX);
+    if (end === 'sack' || (end === 'timeout' && !c)) { stats.sack = true; stats.passAtt = undefined; }
+    if (c && c.side === 'O' && w.events.some(e => e.kind === 'catch')) { stats.completion = true; stats.passYards = yards; }
+    if (end === 'fumble') { possessionChange = true; stats.fumbleLost = true; }
+  }
+  const finalEnd: PlayEnd = end === 'timeout' ? (c ? 'tackle' : 'sack') : end;
+  const raw = Math.round(i.losX + endX);
+  const spotX = finalEnd === 'touchdown' || (finalEnd === 'interception' && raw >= 100) ? 100 : Math.max(1, Math.min(99, raw));
+  if (finalEnd !== 'touchdown' && finalEnd !== 'incomplete' && finalEnd !== 'throwaway' && finalEnd !== 'interception') yards = spotX - i.losX;
+  const tackler = c?.mem.tackler as string | undefined;
+  return { end: finalEnd, yards, spotX, possessionChange, ballCarrier: c?.playerId, passer: threw ? qb.playerId : undefined, target: target?.playerId,
+    tackler: tackler ? w.byId.get(tackler)?.playerId : undefined, stats };
+}
+
+export function simulatePlay(input: PlayInput): PlayResult {
+  const w = buildWorld(input);
+  setupPlay(w);
+  const frames: Frame[] = [];
+  for (let t = -PRE_SNAP; t < 0; t += DT) frames.push(snap(w, t));
+  const sprint = new Map<string, number>();
+  while (!w.dead && w.t < MAX_PLAY_SECONDS) {
+    stepWorld(w);
+    for (const a of w.actors) if (Math.hypot(a.vx, a.vy) > a.lim.vmax * 0.8) sprint.set(a.id, (sprint.get(a.id) ?? 0) + DT);
+    frames.push(snap(w, w.t - DT));
+  }
+  if (!w.dead) { w.dead = 'timeout'; w.deadAt = Math.min(w.t, MAX_PLAY_SECONDS); }
+  const deadAt = w.deadAt;
+  while (w.t < deadAt + POST_WHISTLE) { stepWorld(w); frames.push(snap(w, w.t - DT)); }
+  const fatigueGain: Record<string, number> = {};
+  for (const a of w.actors) {
+    const base = LINEMEN.has(a.pos) ? 0.035 : 0.03 + 0.004 * (sprint.get(a.id) ?? 0);
+    fatigueGain[a.playerId] = base * (1.4 - effective(a, 'stamina', { tags: w.tags }) / 100);
+  }
+  return { actors: w.actors, frames, events: w.events, checks: w.log.items, outcome: outcomeOf(w, input), deadAt, fatigueGain };
+}

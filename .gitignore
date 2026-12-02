@@ -3,3 +3,4 @@ dist
 *.local.json
 .superpowers/
 *.tsbuildinfo
+packages/viewer/public/recordings/*.json

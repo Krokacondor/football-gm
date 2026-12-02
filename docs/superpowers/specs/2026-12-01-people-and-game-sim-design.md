@@ -225,19 +225,22 @@ A **play** is a formation plus concept, such as "Shotgun Trips Right, Dagger." L
 | Defense | about 12 fronts in 4-3, 3-4, nickel, dime and goal-line families | about 22 coverages and 25 pressures | about 250 |
 | Special teams | fixed standard units | | about 25 |
 
-Playbook limits [Call]:
+Two layers, as NFL teams work: a **playbook** (the scheme's binder) and a weekly **game plan** (the call sheet) drawn from it [Owner, 2026-12-02: "Makes each coach feel more unique"].
 
-- Offensive coordinator books hold at most 150 plays. Defensive coordinator books hold at most 100. Special teams books are not limited.
-- Books must cover every down-and-distance, field zone and personnel need. A validator rejects books with gaps.
-- A generated book reflects the coordinator's preferences, so two coaches should visibly differ.
+Limits [Owner]:
 
-Playbook changes [Call]:
+- **Playbook:** offensive coordinators hold at most 300 plays, defensive coordinators at most 150. Special teams books are not limited.
+- **Game plan:** about 150 offensive and about 75 defensive plays, chosen from the playbook each week [Call]. Only game-plan plays can be called in a game.
+- Both layers must cover every down-and-distance, field zone and personnel need. A validator rejects books and game plans with gaps.
+- A generated playbook reflects the coordinator's scheme and preferences, so two coaches visibly differ. Game plans add a second layer of difference: how each coach reads the opponent and their own roster.
 
-- New coordinators bring their own book.
-- In the offseason a coordinator may rebuild up to half the book around the roster.
-- In the season a coordinator may swap up to 10 plays a week, after reviewing what failed, what personnel fit, and the coming opponent. Better adjustment ratings make better swaps; stubborn coaches swap less.
-- A coach never changes the book during a game.
-- Every change is logged with a short reason, ready for the league news in project 2.
+Changes [Call]:
+
+- New coordinators bring their own playbook.
+- The playbook changes mainly in the offseason, when a coordinator may rebuild up to half of it around the roster. In the season, a coordinator may add or drop at most 5 playbook plays a week.
+- The game plan is rebuilt every week from the playbook, after reviewing what failed, what personnel fit, and the coming opponent. Better adjustment and game-planning ratings make better choices; stubborn coaches carry more of last week's plan forward.
+- A coach never changes the playbook or game plan during a game.
+- Every playbook change is logged with a short reason, ready for the league news in project 2. Game plans are kept per game for review.
 
 ## 11. Coach decisions
 
@@ -305,7 +308,7 @@ Project 1 is accepted when:
 2. Calibration targets and distribution checks pass.
 3. A game simulates in under 10 seconds on the owner's PC.
 4. The owner watches at least one complete game and agrees it looks like football.
-5. Coach scenario tests pass, including fourth downs, clock and halftime adjustments, and different coaches visibly call different games. Playbook limits, coverage validation and weekly/offseason changes work as described in 10.4.
+5. Coach scenario tests pass, including fourth downs, clock and halftime adjustments, and different coaches visibly call different games. Playbook and game-plan limits, coverage validation, weekly game plans and offseason changes work as described in 10.4.
 6. The GM lean measurably shifts neutral-situation calls by 2–8 points.
 7. Coach generation meets the strength guarantees in 7.4.
 

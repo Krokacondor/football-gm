@@ -1,0 +1,93 @@
+import { clamp } from '../checks.js';
+import { past, type Brain, type World } from '../engine.js';
+import type { Actor } from '../actors.js';
+import { effective } from '../ratings.js';
+import { assignCoverage, isDeep, LANDMARKS, type CoverAssignment } from '../rules/coverage.js';
+import type { Alignment } from '../playbook/align.js';
+import type { Front } from '../playbook/schema.js';
+import { chase, go, qbOf } from './common.js';
+import { drivenByBlock } from './rush.js';
+
+/** Assign coverage for the snap and give each defender a reaction time. */
+export function prepareCoverage(w: World): void {
+  w.shared.cover = assignCoverage(w.call!, w.shared.front as Front, w.shared.defAlign as Alignment[], w.shared.offAlign as Alignment[], w.shared.ranks as Record<string, string>, w.losY);
+  for (const d of w.actors.filter(a => a.side === 'D')) {
+    const c = (w.shared.cover as Record<string, CoverAssignment>)[d.slot];
+    const cov = effective(d, c?.kind === 'man' ? 'manCoverage' : 'zoneCoverage', { tags: w.tags });
+    d.mem.react = clamp(0.36 - cov * 0.002 + w.rng.normal(0, 0.03), 0.12, 0.5);
+    const role = (w.shared.front as Front).slots.find(s => s.slot === d.slot)?.role;
+    // Seconds after the snap a defender recognises a run: linebackers fast, box safeties next, deep defenders last.
+    const rr = effective(d, 'runRecognition', { tags: [...w.tags, 'runDefense'] });
+    const box = d.x < 10.5, base = role === 'LB' || role === 'EDGE' ? 1.25 : box ? 1.7 : 2.2;
+    d.mem.runRead = clamp(base - 0.006 * rr + w.rng.normal(0, 0.15), 0.45, 2.6);
+  }
+}
+const lagOf = (d: Actor, w: World) => (d.mem.react as number ?? 0.25) + ((d.mem.foolUntil as number ?? 0) > w.t ? (d.mem.foolBy as number ?? 0) : 0);
+
+/** Shared reactions: break on a thrown ball, chase a ball carrier once seen. Returns true when handled. */
+export function reactToBall(self: Actor, w: World, manDb: boolean): boolean {
+  if (drivenByBlock(self, w)) return true;
+  const f = w.ball.flight;
+  if (w.ball.mode === 'air' && f && w.t > f.t0 + (self.mem.react as number ?? 0.25)) {
+    const L = Math.hypot(self.x - f.toX, self.y - f.toY);
+    go(self, w, f.toX, f.toY, { arrive: L < 1, k: L < 14 ? 1 : 0.6 }); return true;
+  }
+  const c = w.carrier, qb = qbOf(w);
+  if (c && (c !== qb || w.scramble)) {
+    let seen = (c.mem.since as number ?? 0) + 0.22 + (manDb && w.scramble ? 0.45 : 0);
+    if (w.play?.kind === 'run') seen = Math.max(seen, self.mem.runRead as number ?? 0);
+    if (w.t > seen || Math.hypot(c.x - self.x, c.y - self.y) < 4) {
+      if (self.slot === 'FS' && c.x < self.x - 9) { go(self, w, Math.max(self.x - 1.2, c.x + 8), c.y * 0.8, { k: 0.7 }); return true; }
+      chase(self, w, c); return true;
+    }
+  }
+  return false;
+}
+
+export const manCover: Brain = (self, w) => {
+  if (reactToBall(self, w, true)) return;
+  const c = (w.shared.cover as Record<string, CoverAssignment>)[self.slot];
+  if (!c || c.kind !== 'man') return;
+  const r = w.byId.get(`O:${c.target}`)!, lag = lagOf(self, w), q = past(w, r, lag);
+  const h = { x: q.x + q.vx * lag, y: q.y + q.vy * lag, vx: q.vx, vy: q.vy };
+  const back = c.target === 'RB' || c.target === 'FB';
+  if (back) {
+    if (w.t < 0.9) { go(self, w, self.x, self.y + (h.y - self.y) * 0.2, { k: 0.5 }); return; }
+    go(self, w, Math.max(h.x + 1.6, 2.2), h.y + h.vy * 0.3 + 0.4, { k: 0.95 }); return;
+  }
+  const cushion = clamp(6 - Math.max(0, h.x) * 0.55, 0.5, 6), inside = h.y - w.losY < 0 ? 0.8 : -0.8;
+  const turned = h.x > self.x - 2.2 || h.x > 9;
+  go(self, w, h.x + (turned ? h.vx * 0.25 + 0.3 : cushion + h.vx * 0.45), h.y + h.vy * 0.2 + inside * (turned ? 0.6 : 1), { k: turned ? 1 : 0.88, arrive: !turned });
+};
+
+export const zoneCover: Brain = (self, w) => {
+  if (reactToBall(self, w, false)) return;
+  const c = (w.shared.cover as Record<string, CoverAssignment>)[self.slot];
+  if (!c || c.kind !== 'zone') { if (c?.kind === 'robber') robber(self, w); return; }
+  const lm = LANDMARKS[c.landmark], cy = w.losY * 0.5 + lm.y;
+  const recv = w.actors.filter(a => a.side === 'O' && ['X', 'Z', 'H', 'H2', 'Y', 'Y2', 'RB', 'FB'].includes(a.slot));
+  if (isDeep(c.landmark)) {
+    const threats = recv.filter(r => r.y - w.losY * 0.5 >= lm.lo! && r.y - w.losY * 0.5 <= lm.hi! && r.x > 5).sort((a, b) => b.x - a.x).slice(0, 2);
+    let x = lm.x, y = cy;
+    if (threats.length) {
+      // Stay deeper than the deepest threat; with two vertical threats, split them until the ball tells you which.
+      const lag = lagOf(self, w), qs = threats.map(t => past(w, t, lag));
+      x = Math.max(lm.x - 4, ...qs.map(q => q.x + q.vx * (lag + 0.4) + 3));
+      const ty = qs.length === 2 && Math.abs(qs[0].x - qs[1].x) < 6 ? (qs[0].y + qs[1].y) / 2 : qs[0].y + qs[0].vy * lag;
+      y = cy * 0.45 + ty * 0.55;
+    }
+    go(self, w, x, y, { k: w.t < 0.5 ? 0.75 : 1 }); return;
+  }
+  const reach = 9;
+  let x = lm.x, y = cy, best: Actor | undefined, bd = reach;
+  for (const r of recv) { const d = Math.hypot(r.x - lm.x, r.y - cy); if (r.x > -0.5 && d < bd) { bd = d; best = r; } }
+  if (best && w.t > 0.8) { const lag = lagOf(self, w), q = past(w, best, lag), wt = clamp(1 - bd / reach, 0, 0.8); x = lm.x * (1 - wt) + (q.x + 0.8) * wt; y = cy * (1 - wt) + q.y * wt; }
+  go(self, w, x, y, { k: 0.8 });
+};
+
+export const robber: Brain = (self, w) => {
+  if (reactToBall(self, w, false)) return;
+  const qb = qbOf(w);
+  go(self, w, qb.x > -5 ? 5 : 8.5, clamp(qb.y * 0.6 + w.losY * 0.4, w.losY - 4, w.losY + 4), { k: 0.6 });
+};
+export const spy = robber;

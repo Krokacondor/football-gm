@@ -1,0 +1,88 @@
+import type { Personnel } from '../actors.js';
+import type { RouteName } from './routes.js';
+import { ROUTE_NAMES } from './routes.js';
+
+/** Local coords: offense attacks +x, LOS x = 0, ball at y = 0 before hash shift. Strong side drawn to the right (+y). */
+export interface Formation {
+  id: string; name: string; personnel: Personnel; under: boolean;
+  slots: { slot: string; x: number; y: number }[];
+}
+export type RunConcept = 'insideZone' | 'outsideZone' | 'power';
+export interface OffensePlay {
+  id: string; name: string; formationId: string; kind: 'run' | 'pass';
+  /** aimY: target gap at the LOS, relative to the ball, + = formation strong side. */
+  run?: { concept: RunConcept; carrier: 'RB'; aimY: number };
+  routes?: Partial<Record<string, { route: RouteName; depth?: number }>>;
+  reads?: string[];
+  protection?: 'slide' | 'man';
+  dropSteps: 0 | 3 | 5;
+  tags: ('shortYardage' | 'quick' | 'deep')[];
+}
+export type FrontRole = 'DL' | 'EDGE' | 'LB' | 'CB' | 'NB' | 'S';
+export type FrontSide = 'left' | 'right' | 'strong' | 'weak' | 'middle';
+export interface Front {
+  id: string; name: string; family: '4-3' | '3-4' | 'nickel';
+  /** technique: standard DL numbering (0 head-up C … 9 outside TE); used for DL/EDGE/LB. DBs align by rule. */
+  slots: { slot: string; role: FrontRole; technique: number; depth: number; side: FrontSide }[];
+}
+export type Shell = 'c0' | 'c1' | 'c2' | 'c3' | 'c4';
+export type BlitzToken = 'LB' | 'NB' | 'SS';
+export interface DefenseCall {
+  id: string; name: string;
+  /** Resolved per team: base → the team's own front; nickel → that front's nickel version. */
+  front: 'base' | 'nickel';
+  shell: Shell; rush: 4 | 5 | 6;
+  /** Extra rushers beyond the line, in priority order. */
+  blitzers: BlitzToken[];
+  /** Fire zones: the strong-side end drops into coverage. */
+  dropStrongEnd?: boolean;
+  tags: ('blitz' | 'man' | 'zone')[];
+}
+export interface Library { formations: Formation[]; offense: OffensePlay[]; fronts: Front[]; defense: DefenseCall[] }
+
+const PERSONNEL_SLOTS: Record<Personnel, string[]> = {
+  '11': ['X', 'Z', 'H', 'Y', 'RB'], '12': ['X', 'Z', 'Y', 'Y2', 'RB'], '21': ['X', 'Z', 'Y', 'FB', 'RB'], '10': ['X', 'Z', 'H', 'H2', 'RB'],
+};
+const BASE_SLOTS = ['QB', 'LT', 'LG', 'C', 'RG', 'RT'];
+
+const SIDE_SWAP: Record<string, string> = { LT: 'RT', RT: 'LT', LG: 'RG', RG: 'LG' };
+/** Mirror a formation left-right. Linemen keep their sides (the left tackle stays on the left), so their labels swap. */
+export function mirrorFormation(f: Formation): Formation {
+  return { ...f, slots: f.slots.map(s => ({ ...s, slot: SIDE_SWAP[s.slot] ?? s.slot, y: s.y === 0 ? 0 : -s.y })) };
+}
+
+export function validateLibrary(lib: Library): string[] {
+  const errs: string[] = [];
+  const formations = new Map(lib.formations.map(f => [f.id, f]));
+  for (const f of lib.formations) {
+    const slots = f.slots.map(s => s.slot).sort(), want = [...BASE_SLOTS, ...PERSONNEL_SLOTS[f.personnel]].sort();
+    if (JSON.stringify(slots) !== JSON.stringify(want)) errs.push(`formation ${f.id}: slots ${slots} do not match personnel ${f.personnel}`);
+    if (f.slots.filter(s => s.x > -1.1).length !== 7) errs.push(`formation ${f.id}: must have 7 on the line`);
+    if (f.slots.some(s => s.x > -0.3)) errs.push(`formation ${f.id}: offside`);
+  }
+  for (const p of lib.offense) {
+    const f = formations.get(p.formationId);
+    if (!f) { errs.push(`play ${p.id}: unknown formation ${p.formationId}`); continue; }
+    const has = new Set(f.slots.map(s => s.slot));
+    if (p.kind === 'run' && (!p.run || !has.has(p.run.carrier))) errs.push(`play ${p.id}: run needs a carrier in the formation`);
+    if (p.kind === 'pass') {
+      if (!p.routes || Object.keys(p.routes).length < 2) errs.push(`play ${p.id}: pass needs at least 2 routes`);
+      for (const [slot, r] of Object.entries(p.routes ?? {})) {
+        if (!has.has(slot)) errs.push(`play ${p.id}: route for missing slot ${slot}`);
+        if (!ROUTE_NAMES.includes(r!.route)) errs.push(`play ${p.id}: unknown route ${r!.route}`);
+      }
+      for (const r of p.reads ?? []) if (!p.routes?.[r]) errs.push(`play ${p.id}: read ${r} has no route`);
+      if (!p.reads?.length) errs.push(`play ${p.id}: pass needs reads`);
+    }
+  }
+  for (const fr of lib.fronts) {
+    if (fr.slots.length !== 11) errs.push(`front ${fr.id}: needs 11 slots`);
+    for (const s of ['CB1', 'CB2', 'FS', 'SS']) if (!fr.slots.some(x => x.slot === s)) errs.push(`front ${fr.id}: missing ${s}`);
+  }
+  for (const d of lib.defense) {
+    if (d.front !== 'base' && d.front !== 'nickel') errs.push(`call ${d.id}: front must be base or nickel`);
+    for (const b of d.blitzers) if (!['LB', 'NB', 'SS'].includes(b)) errs.push(`call ${d.id}: unknown rusher token ${b}`);
+    if (d.rush < 4 || d.rush > 6) errs.push(`call ${d.id}: rusher count ${d.rush} out of range`);
+  }
+  return errs;
+}

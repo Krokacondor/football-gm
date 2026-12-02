@@ -1,0 +1,63 @@
+import type { Alignment } from '../playbook/align.js';
+import type { DefenseCall, Front, OffensePlay } from '../playbook/schema.js';
+
+export interface BlockAssignment {
+  blocker: string; kind: 'pass' | 'help' | 'run' | 'double' | 'pull' | 'lead' | 'stalk';
+  target?: string; climbTo?: string; dir?: [number, number]; path?: [number, number][];
+}
+const OL = ['LT', 'LG', 'C', 'RG', 'RT'];
+
+/** Which defenders rush: down linemen, then stand-up edges (weak side first), then blitzers by token, up to call.rush. */
+export function rushersFor(call: DefenseCall, front: Front, def: Alignment[], losY: number): string[] {
+  const at = (slot: string) => def.find(a => a.slot === slot)!;
+  const role = (r: string) => front.slots.filter(s => s.role === r);
+  let dl = role('DL').map(s => s.slot);
+  if (call.dropStrongEnd) {
+    const ends = role('DL').filter(s => s.side === 'strong').map(s => s.slot);
+    const drop = ends.sort((a, b) => Math.abs(at(b).y - losY) - Math.abs(at(a).y - losY))[0];
+    dl = dl.filter(s => s !== drop);
+  }
+  const edges = role('EDGE').sort((a, b) => (a.side === 'weak' ? -1 : 1) - (b.side === 'weak' ? -1 : 1)).map(s => s.slot);
+  const out = [...dl];
+  for (const e of edges) if (out.length < call.rush) out.push(e);
+  const lbs = role('LB').map(s => s.slot).sort((a, b) => Math.abs(at(a).y - losY) - Math.abs(at(b).y - losY));
+  for (const token of call.blitzers) {
+    if (out.length >= call.rush) break;
+    const pick = token === 'LB' ? lbs.find(s => !out.includes(s)) : token === 'NB' ? role('NB')[0]?.slot : 'SS';
+    if (pick && !out.includes(pick)) out.push(pick);
+  }
+  for (const s of [...lbs, ...edges]) { if (out.length >= call.rush) break; if (!out.includes(s)) out.push(s); }
+  return out.slice(0, call.rush);
+}
+
+/** Slide-style protection: linemen take rushers in left-to-right order; spare linemen help; the back picks up a sixth. */
+export function protectionRules(play: OffensePlay, off: Alignment[], def: Alignment[], rushers: string[]): BlockAssignment[] {
+  const at = (slot: string, list: Alignment[]) => list.find(a => a.slot === slot)!;
+  const line = OL.map(s => at(s, off)).sort((a, b) => a.y - b.y);
+  const rush = rushers.map(s => at(s, def)).sort((a, b) => a.y - b.y);
+  const out: BlockAssignment[] = [];
+  const taken = new Set<string>();
+  // Optimal monotone matching of linemen to rushers by lateral distance (dynamic programming over sorted lists).
+  const n = line.length, m = rush.length, cost: number[][] = Array.from({ length: n + 1 }, () => Array(m + 1).fill(Infinity)), pick: boolean[][] = Array.from({ length: n + 1 }, () => Array(m + 1).fill(false));
+  cost[0][0] = 0;
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) {
+    if (i === 0 && j === 0) continue;
+    const skipL = i > 0 ? cost[i - 1][j] : Infinity, skipR = j > 0 ? cost[i][j - 1] + 50 : Infinity, match = i > 0 && j > 0 ? cost[i - 1][j - 1] + Math.abs(line[i - 1].y - rush[j - 1].y) : Infinity;
+    cost[i][j] = Math.min(skipL, skipR, match); pick[i][j] = match <= skipL && match <= skipR;
+  }
+  for (let i = n, j = m; i > 0 || j > 0;) {
+    if (i > 0 && j > 0 && pick[i][j]) { out.push({ blocker: line[i - 1].slot, kind: 'pass', target: rush[j - 1].slot }); taken.add(rush[j - 1].slot); i--; j--; }
+    else if (i > 0 && cost[i][j] === cost[i - 1][j]) i--; else j--;
+  }
+  const free = rush.filter(r => !taken.has(r.slot));
+  const back = off.find(a => a.slot === 'RB') ?? off.find(a => a.slot === 'FB');
+  if (free.length > 0 && back) {
+    const r = free.sort((a, b) => Math.abs(a.y - back.y) - Math.abs(b.y - back.y))[0];
+    out.push({ blocker: back.slot, kind: 'pass', target: r.slot }); taken.add(r.slot);
+  }
+  for (const l of line) if (!out.some(b => b.blocker === l.slot)) {
+    const near = rush.filter(r => taken.has(r.slot)).sort((a, b) => Math.abs(a.y - l.y) - Math.abs(b.y - l.y))[0];
+    out.push({ blocker: l.slot, kind: 'help', target: near?.slot });
+  }
+  return out;
+}

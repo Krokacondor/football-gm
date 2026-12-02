@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Scrimmage viewer</title>
+<style>
+  /* Neutral working theme; the visual identity pass (Impeccable) comes later. */
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto; background: #121619; color: #e9edef; font: 15px/1.4 system-ui, 'Segoe UI', sans-serif; }
+  header, footer { display: flex; align-items: center; gap: 12px; padding: 8px 14px; flex-wrap: wrap; }
+  header { border-bottom: 1px solid #262e33; }
+  .team { display: flex; align-items: center; gap: 8px; }
+  .chip { font-weight: 800; padding: 3px 8px; border-radius: 4px; letter-spacing: .02em; }
+  .score { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 1.6em; text-align: center; }
+  .name { color: #aeb9bf; font-size: 13px; }
+  #situation { font-weight: 700; }
+  #possession, #call { color: #aeb9bf; }
+  .tag { margin-left: auto; font-size: 12px; color: #8a979e; border: 1px solid #33404a; border-radius: 4px; padding: 2px 6px; }
+  main { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+  #stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  #field { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #status, #banner { position: absolute; left: 16px; right: 16px; padding: 10px 14px; border-radius: 6px; background: #0b0e10e6; }
+  #status { top: 16px; } #banner { bottom: 16px; font-weight: 600; }
+  aside { min-height: 0; overflow: hidden; border-left: 1px solid #262e33; display: grid; grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 1fr); min-height: 0; }
+  aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #8a979e; margin: 10px 14px 6px; }
+  ol { list-style: none; margin: 0; padding: 0 14px 10px; overflow: auto; }
+  #checks li { display: grid; grid-template-columns: 40px 1fr; gap: 0 6px; padding: 5px 0; border-bottom: 1px solid #1e252a; }
+  #checks time { color: #8a979e; font-variant-numeric: tabular-nums; }
+  #checks span { grid-column: 2; color: #c3cdd2; font-size: 13px; }
+  #checks .ok strong::after { content: ' ✓'; color: #7bdc9b; } #checks .bad strong::after { content: ' ✗'; color: #ff9d8f; }
+  #pbp li { padding: 5px 0; border-bottom: 1px solid #1e252a; font-size: 13px; color: #c3cdd2; }
+  body.audience .checks-panel { display: none; }
+  footer { border-top: 1px solid #262e33; }
+  button { background: #222a30; color: #e9edef; border: 1px solid #39454e; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #2c363d; }
+  button[aria-pressed="true"] { background: #e9edef; color: #121619; border-color: #e9edef; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #ffd23f; outline-offset: 2px; }
+  #scrub { flex: 1; min-width: 160px; accent-color: #ffd23f; }
+  label { display: flex; gap: 6px; align-items: center; color: #c3cdd2; }
+  .keys { font-size: 12px; color: #8a979e; width: 100%; }
+  @media (max-width: 860px) { body { height: auto; } main { grid-template-columns: 1fr; } #stage { height: min(62vw, calc(100vh - 56px)); min-height: 220px; } aside { border-left: 0; grid-template-rows: auto auto auto auto; } ol { max-height: 220px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="team"><span class="chip" id="home-chip">HOME</span><span class="score" id="home-score">0</span><span class="name" id="home-name"></span></div>
+  <div class="team"><span class="chip" id="away-chip">AWAY</span><span class="score" id="away-score">0</span><span class="name" id="away-name"></span></div>
+  <span id="situation">1st & 10</span><span id="possession"></span><span id="call"></span>
+  <span class="tag">Scrimmage · plan B</span>
+</header>
+<main>
+  <div id="stage"><canvas id="field" aria-label="Field view: home team circles have solid rings, away team circles dashed rings; the ball carrier has a gold ring"></canvas>
+    <div id="status" role="status" hidden></div><div id="banner" role="status" hidden></div></div>
+  <aside>
+    <h2 class="checks-panel">Checks this play</h2><ol id="checks" class="checks-panel" aria-live="off"></ol>
+    <h2>Play-by-play</h2><ol id="pbp"></ol>
+  </aside>
+</main>
+<footer>
+  <button id="play">Pause</button><button id="back" aria-label="Back 5 seconds">−5s</button><button id="fwd" aria-label="Forward 5 seconds">+5s</button>
+  <button id="prev">Previous play</button><button id="next">Next play</button>
+  <input id="scrub" type="range" min="0" max="100" step="0.05" value="0" aria-label="Broadcast time">
+  <button data-speed="0.25">¼×</button><button data-speed="0.5">½×</button><button data-speed="1">1×</button><button data-speed="2">2×</button>
+  <label><input type="checkbox" id="audience"> Audience view (hide checks)</label>
+  <div class="keys">Keys: Space play/pause · ←/→ 5 s · P/N previous/next play · 1–4 speed</div>
+</footer>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

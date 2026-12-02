@@ -1,0 +1,56 @@
+import type { Recording, TeamMeta } from '@fgm/sim';
+import type { View } from './timeline.js';
+
+const FIELD_HALF = 26.65, VIEW_H = 56.5, HASH = 3.08, RADIUS = 0.88;
+/** Broadcast-style short labels. */
+const LABEL: Record<string, string> = { OT: 'T', OG: 'G', EDGE: 'DE', IDL: 'DT' };
+const GRASS_A = '#1f4d2e', GRASS_B = '#235634', LINE = 'rgba(255,255,255,0.78)';
+
+export interface Lines { losX: number; firstDownX: number }
+export interface Camera { x: number }
+
+export function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, rec: Recording, view: View, cam: Camera, lines: Lines | null): void {
+  const S = h / VIEW_H, X = (x: number) => w / 2 + (x - cam.x) * S, Y = (y: number) => h / 2 + y * S;
+  ctx.fillStyle = '#163a22'; ctx.fillRect(0, 0, w, h);
+  for (let yd = -10; yd < 110; yd += 5) { ctx.fillStyle = (Math.floor(yd / 5) % 2 === 0) ? GRASS_A : GRASS_B; ctx.fillRect(X(yd), Y(-FIELD_HALF), 5 * S + 0.5, 2 * FIELD_HALF * S); }
+  endZone(ctx, X(-10), Y(-FIELD_HALF), 10 * S, 2 * FIELD_HALF * S, rec.home);
+  endZone(ctx, X(100), Y(-FIELD_HALF), 10 * S, 2 * FIELD_HALF * S, rec.away);
+  ctx.strokeStyle = LINE; ctx.lineWidth = 1.5; ctx.beginPath();
+  for (let yd = 0; yd <= 100; yd += 5) { ctx.moveTo(X(yd), Y(-FIELD_HALF)); ctx.lineTo(X(yd), Y(FIELD_HALF)); }
+  ctx.stroke();
+  ctx.lineWidth = 1; ctx.beginPath();
+  for (let yd = 1; yd < 100; yd++) for (const y of [-FIELD_HALF + 0.4, -HASH, HASH, FIELD_HALF - 0.4]) { ctx.moveTo(X(yd), Y(y - 0.35)); ctx.lineTo(X(yd), Y(y + 0.35)); }
+  ctx.stroke();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.strokeRect(X(-10), Y(-FIELD_HALF), 120 * S, 2 * FIELD_HALF * S);
+  ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = `700 ${Math.round(S * 2)}px Georgia, 'Times New Roman', serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let yd = 10; yd <= 90; yd += 10) { const n = String(yd > 50 ? 100 - yd : yd); for (const y of [-14.6, 14.6]) ctx.fillText(n, X(yd), Y(y)); }
+  if (lines) {
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#4aa3ff'; ctx.beginPath(); ctx.moveTo(X(lines.losX), Y(-FIELD_HALF)); ctx.lineTo(X(lines.losX), Y(FIELD_HALF)); ctx.stroke();
+    if (lines.firstDownX > 0 && lines.firstDownX < 100) { ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.moveTo(X(lines.firstDownX), Y(-FIELD_HALF)); ctx.lineTo(X(lines.firstDownX), Y(FIELD_HALF)); ctx.stroke(); }
+  }
+  const r = RADIUS * S;
+  view.actors.forEach((a, k) => {
+    const team = a.side === 'home' ? rec.home : rec.away, x = X(view.pos[2 * k]), y = Y(view.pos[2 * k + 1]);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.beginPath(); ctx.arc(x + 1.5, y + 2.5, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = team.colors.primary; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    // Home: solid ring. Away: dashed ring. Ball carrier: thick gold ring.
+    const holder = view.holder === k;
+    ctx.lineWidth = holder ? 3.5 : 2; ctx.strokeStyle = holder ? '#ffd23f' : team.colors.text;
+    ctx.setLineDash(a.side === 'away' && !holder ? [r * 0.55, r * 0.4] : []); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = team.colors.text; const label = LABEL[a.pos] ?? a.pos;
+    ctx.font = `700 ${Math.max(9, Math.round(r * (label.length > 1 ? 0.95 : 1.1)))}px system-ui, 'Segoe UI', sans-serif`;
+    ctx.fillText(label, x, y + 0.5);
+  });
+  const [bx, by, bz] = view.ball, lift = Math.max(0, bz - 1) * S * 0.35, grow = 1 + Math.max(0, bz) * 0.06;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(X(bx), Y(by), S * 0.4, S * 0.26, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#8a4b22'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.ellipse(X(bx), Y(by) - lift, S * 0.44 * grow, S * 0.28 * grow, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+}
+
+function endZone(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, team: TeamMeta): void {
+  ctx.fillStyle = team.colors.primary; ctx.globalAlpha = 0.6; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
+  ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = team.colors.text; ctx.font = `800 ${Math.round(w * 0.45)}px system-ui, 'Segoe UI', sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(team.nickname.toUpperCase(), 0, 0); ctx.restore();
+}
