@@ -238,7 +238,7 @@ Changes [Call]:
 
 - New coordinators bring their own playbook.
 - The playbook changes mainly in the offseason, when a coordinator may rebuild up to half of it around the roster. In the season, a coordinator may add or drop at most 5 playbook plays a week.
-- The game plan is rebuilt every week from the playbook, after reviewing what failed, what personnel fit, and the coming opponent. Better adjustment and game-planning ratings make better choices; stubborn coaches carry more of last week's plan forward.
+- The game plan is rebuilt every week from the playbook, after reviewing what failed, what personnel fit, and the coming opponent. Better adjustments and playcalling ratings make better choices; stubborn coaches carry more of last week's plan forward.
 - A coach never changes the playbook or game plan during a game.
 - Every playbook change is logged with a short reason, ready for the league news in project 2. Game plans are kept per game for review.
 
