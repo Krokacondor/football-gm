@@ -26,7 +26,7 @@ const DEFAULT_DEPTH: Record<RouteName, number> = {
 const SIDELINE = 25.2;
 
 /** Absolute local waypoints for a receiver aligned at alignY (x of alignment is added by the caller via `origin`). */
-export function routePath(name: RouteName, depth: number | undefined, alignY: number, origin: { x: number } = { x: 0 }): { x: number; y: number }[] {
-  const out = alignY >= 0 ? 1 : -1, d = depth ?? DEFAULT_DEPTH[name];
+export function routePath(name: RouteName, depth: number | undefined, alignY: number, origin: { x: number } = { x: 0 }, ballY = 0): { x: number; y: number }[] {
+  const out = alignY - ballY >= 0 ? 1 : -1, d = depth ?? DEFAULT_DEPTH[name];
   return SHAPES[name](d).map(([dx, dy]) => ({ x: origin.x + dx, y: Math.max(-SIDELINE, Math.min(SIDELINE, alignY + dy * out)) }));
 }

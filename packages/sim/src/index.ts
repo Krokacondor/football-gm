@@ -10,3 +10,4 @@ export * from './checks.js';
 export * from './engine.js';
 export * from './rules/protection.js';
 export * from './rules/runblock.js';
+export * from './rules/coverage.js';

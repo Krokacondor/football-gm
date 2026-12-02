@@ -15,3 +15,28 @@ export function actorWith(over: Partial<Ratings>, traits: string[] = [], o: { fa
   p.morale = o.morale ?? 50;
   return makeActor(p, o.side ?? 'O', o.slot ?? 'X', o.x ?? 0, o.y ?? 0, o.fatigue ?? 0);
 }
+
+import type { Brain, World } from './engine.js';
+import { miniWorld } from './engine.js';
+import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
+import { CORE_LIBRARY, resolveFront } from './playbook/core.js';
+
+/** A full 22-man world at alignment with equal ratings, for behaviour tests. Brains are chosen by the caller. */
+export function alignedWorld(playId: string, callId: string, o: { seed?: number; is34?: boolean; losY?: number; rating?: number;
+  brains?: (a: Actor, w: World) => Brain | undefined; over?: (a: Actor) => void } = {}): World {
+  const lib = CORE_LIBRARY, losY = o.losY ?? 0;
+  const play = lib.offense.find(p => p.id === playId)!, call = lib.defense.find(d => d.id === callId)!;
+  const f = lib.formations.find(x => x.id === play.formationId)!, off = alignOffense(f, losY), ranks = receiverRanks(off, losY);
+  const front = resolveFront(lib, call, o.is34 ?? false), def = alignDefense(front, call, off, ranks, losY);
+  const posOf = (slot: string, side: Side): Position => side === 'O'
+    ? ({ QB: 'QB', RB: 'RB', FB: 'FB', X: 'WR', Z: 'WR', H: 'WR', H2: 'WR', Y: 'TE', Y2: 'TE', LT: 'OT', RT: 'OT', LG: 'OG', RG: 'OG', C: 'C' } as Record<string, Position>)[slot]
+    : (front.slots.find(s => s.slot === slot)!.role === 'DL' ? 'IDL' : ({ EDGE: 'EDGE', LB: 'LB', CB: 'CB', NB: 'CB', S: 'S' } as Record<string, Position>)[front.slots.find(s => s.slot === slot)!.role]);
+  const actors = [...off.map(a => ({ a, side: 'O' as Side })), ...def.map(a => ({ a, side: 'D' as Side }))].map(({ a, side }) => {
+    const p = fakePlayer({}, [], posOf(a.slot, side), o.rating ?? 70, `${side}${a.slot}`);
+    const act = makeActor(p, side, a.slot, a.x, a.y, 0); o.over?.(act); return act;
+  });
+  const w = miniWorld({ actors, seed: o.seed ?? 1, play, call, losY });
+  w.shared.front = front; w.shared.ranks = ranks; w.shared.offAlign = off; w.shared.defAlign = def;
+  if (o.brains) for (const a of actors) { const b = o.brains(a, w); if (b) w.brains.set(a.id, b); }
+  return w;
+}
