@@ -50,7 +50,10 @@ export function attemptTackles(w: World): void {
 /** Tacklers ride the carrier; the carrier goes down 0.42 s after the wrap; also sidelines, goal line and the play-length cap. */
 export function whistleSystem(w: World): void {
   if (w.dead) return;
-  for (const d of w.actors) if (d.mem.wrapping) { const c = w.byId.get(d.mem.wrapping as string)!; d.vx = c.vx; d.vy = c.vy; }
+  for (const d of w.actors) if (d.mem.wrapping) {
+    const c = w.byId.get(d.mem.wrapping as string)!, v = Math.hypot(c.vx, c.vy), k = v > d.lim.vmax ? d.lim.vmax / v : 1;
+    d.vx = c.vx * k; d.vy = c.vy * k;
+  }
   const c = w.carrier;
   const goalX = (w.shared.goalX as number) ?? 1e9;
   if (c && c.side === 'O') {

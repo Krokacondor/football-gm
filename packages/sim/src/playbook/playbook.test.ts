@@ -29,6 +29,8 @@ test('mirroring flips geometry exactly and twice is identity', () => {
   for (const f of CORE_LIBRARY.formations) {
     const m = mirrorFormation(f);
     f.slots.forEach((s, i) => { expect(m.slots[i].x).toBe(s.x); expect(m.slots[i].y).toBe(s.y === 0 ? 0 : -s.y); });
+    const y = (ff: typeof f, slot: string) => ff.slots.find(x => x.slot === slot)!.y;
+    expect(y(m, 'LT')).toBeLessThan(0); expect(y(m, 'RT')).toBeGreaterThan(0); expect(y(m, 'LG')).toBeLessThan(0);
     expect(mirrorFormation(m)).toEqual(f);
   }
 });

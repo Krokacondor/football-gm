@@ -15,3 +15,4 @@ export * from './ball.js';
 export * from './setup.js';
 export * from './contact.js';
 export * from './brains/carrier.js';
+export * from './play.js';

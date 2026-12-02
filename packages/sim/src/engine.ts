@@ -49,7 +49,7 @@ export const blockOn = (w: World, defender: Actor): Block | undefined =>
 
 /** Soft separation (wrapped tacklers and a carrier's teammates may come closer). */
 export function separate(w: World): void {
-  const n = w.actors.length;
+  const n = w.actors.length, start = w.actors.map(a => [a.x, a.y]);
   for (let it = 0; it < 2; it++) for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
     const a = w.actors[i], b = w.actors[j], same = a.side === b.side;
     const min = a.mem.wrap !== undefined || b.mem.wrap !== undefined || (same && (a === w.carrier || b === w.carrier)) ? 0.7 : same ? 0.95 : 1.02;
@@ -58,6 +58,8 @@ export function separate(w: World): void {
     const m = ((min - d) / 2) * (same ? 0.5 : 0.9), ux = dx / d, uy = dy / d;
     a.x -= ux * m; a.y -= uy * m; b.x += ux * m; b.y += uy * m;
   }
+  // Bodies give way gradually: separation never moves anyone more than 0.03 yd per step (~0.9 yd/s).
+  w.actors.forEach((a, k) => { const dx = a.x - start[k][0], dy = a.y - start[k][1], d = Math.hypot(dx, dy); if (d > 0.03) { a.x = start[k][0] + (dx / d) * 0.03; a.y = start[k][1] + (dy / d) * 0.03; } });
 }
 
 export function stepWorld(w: World): void {

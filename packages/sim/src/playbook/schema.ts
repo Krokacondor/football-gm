@@ -45,8 +45,10 @@ const PERSONNEL_SLOTS: Record<Personnel, string[]> = {
 };
 const BASE_SLOTS = ['QB', 'LT', 'LG', 'C', 'RG', 'RT'];
 
+const SIDE_SWAP: Record<string, string> = { LT: 'RT', RT: 'LT', LG: 'RG', RG: 'LG' };
+/** Mirror a formation left-right. Linemen keep their sides (the left tackle stays on the left), so their labels swap. */
 export function mirrorFormation(f: Formation): Formation {
-  return { ...f, slots: f.slots.map(s => ({ ...s, y: s.y === 0 ? 0 : -s.y })) };
+  return { ...f, slots: f.slots.map(s => ({ ...s, slot: SIDE_SWAP[s.slot] ?? s.slot, y: s.y === 0 ? 0 : -s.y })) };
 }
 
 export function validateLibrary(lib: Library): string[] {
