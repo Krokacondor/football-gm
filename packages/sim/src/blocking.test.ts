@@ -1,0 +1,77 @@
+import { expect, test } from 'vitest';
+import { createRng } from '@fgm/core';
+import { passBlockOutcome, runBlockOutcome } from './brains/blocking.js';
+import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
+import { CORE_LIBRARY, resolveFront } from './playbook/core.js';
+import { protectionRules, rushersFor } from './rules/protection.js';
+import { runBlockRules } from './rules/runblock.js';
+import { actorWith } from './testkit.js';
+
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+function setup(playId: string, callId: string, is34 = false, losY = 0) {
+  const p = CORE_LIBRARY.offense.find(x => x.id === playId)!, d = CORE_LIBRARY.defense.find(x => x.id === callId)!;
+  const f = CORE_LIBRARY.formations.find(x => x.id === p.formationId)!, off = alignOffense(f, losY), ranks = receiverRanks(off, losY);
+  const front = resolveFront(CORE_LIBRARY, d, is34), def = alignDefense(front, d, off, ranks, losY);
+  return { p, d, off, def, front, ranks };
+}
+const OL = ['LT', 'LG', 'C', 'RG', 'RT'];
+
+test('rushersFor honours the rush count and the fire-zone drop', () => {
+  for (const is34 of [false, true]) for (const d of CORE_LIBRARY.defense) {
+    const s = setup('dagger-trips', d.id, is34), r = rushersFor(d, s.front, s.def, 0);
+    expect(r).toHaveLength(d.rush); expect(new Set(r).size).toBe(d.rush);
+    if (d.dropStrongEnd) expect(r.some(x => s.front.slots.find(f => f.slot === x)!.role === 'LB')).toBe(true);
+  }
+});
+test('slide protection blocks every rusher in a 4-man rush', () => {
+  for (const is34 of [false, true]) for (const id of ['c3-sky', 'c2-zone', 'c1-man']) {
+    const s = setup('dagger-trips', id, is34), rush = rushersFor(s.d, s.front, s.def, 0), a = protectionRules(s.p, s.off, s.def, rush);
+    for (const r of rush) expect(a.some(b => b.target === r && b.kind === 'pass'), `${id} ${r}`).toBe(true);
+    for (const ol of OL) expect(a.some(b => b.blocker === ol)).toBe(true);
+  }
+});
+test('against six rushers the back stays in and at most one rusher is unblocked', () => {
+  for (const is34 of [false, true]) {
+    const s = setup('verts-2x2', 'c0-blitz', is34), rush = rushersFor(s.d, s.front, s.def, 0), a = protectionRules(s.p, s.off, s.def, rush);
+    expect(a.some(b => b.blocker === 'RB' && b.kind === 'pass')).toBe(true);
+    expect(rush.filter(r => !a.some(b => b.target === r && b.kind === 'pass')).length).toBeLessThanOrEqual(1);
+  }
+});
+test('inside zone: every lineman has a run job and uncovered linemen double then climb to a linebacker', () => {
+  for (const is34 of [false, true]) {
+    const s = setup('iz-gun', 'c3-sky', is34), a = runBlockRules('insideZone', 1, s.off, s.def);
+    for (const ol of OL) expect(a.some(b => b.blocker === ol)).toBe(true);
+    const doubles = a.filter(b => b.kind === 'double');
+    for (const target of new Set(doubles.map(d => d.target))) {
+      const pair = doubles.filter(d => d.target === target);
+      expect(pair).toHaveLength(2);
+      const climber = pair.filter(d => d.climbTo);
+      expect(climber).toHaveLength(1);
+      expect(s.front.slots.find(f => f.slot === climber[0].climbTo)?.role).toBe('LB');
+    }
+  }
+});
+test('power: the backside guard pulls to the play side', () => {
+  for (const aim of [2.8, -2.8]) {
+    const s = setup('power-i', 'c3-sky'), a = runBlockRules('power', aim, s.off, s.def);
+    const pull = a.find(b => b.kind === 'pull')!;
+    expect(pull.blocker).toBe(aim > 0 ? 'LG' : 'RG'); expect(Math.sign(pull.path!.at(-1)![1])).toBe(Math.sign(aim));
+    expect(a.some(b => b.blocker === 'FB' && b.kind === 'lead')).toBe(true);
+  }
+});
+test('stronger blockers hold longer on average', () => {
+  const r = createRng(3), ol = (v: number) => actorWith({ passBlockPower: v, passBlockFinesse: v, strength: v }, [], { pos: 'OT' }), dl = (v: number) => actorWith({ powerRush: v, finesseRush: v, strength: v }, [], { pos: 'EDGE', side: 'D' });
+  const hold = (b: number, d: number) => mean(Array.from({ length: 2000 }, () => passBlockOutcome(r, ol(b), dl(d), false, []).holdTime));
+  expect(hold(85, 60)).toBeGreaterThan(hold(60, 85) + 1.0);
+  expect(mean(Array.from({ length: 2000 }, () => passBlockOutcome(r, ol(70), dl(70), true, []).holdTime))).toBeGreaterThan(hold(70, 70) + 0.6);
+});
+test('a pass-rush trait helps only on pass rushes', () => {
+  const r1 = createRng(4), r2 = createRng(4), ol = actorWith({}, [], { pos: 'OT' });
+  const bender = actorWith({ finesseRush: 75, powerRush: 60 }, ['edge_bender'], { pos: 'EDGE', side: 'D' }), plain = actorWith({ finesseRush: 75, powerRush: 60 }, [], { pos: 'EDGE', side: 'D' });
+  const m = (rng: ReturnType<typeof createRng>, a: typeof bender, tags: ('passRush' | 'runDefense')[]) => mean(Array.from({ length: 3000 }, () => passBlockOutcome(rng, ol, a, false, tags).margin));
+  expect(m(r1, bender, ['passRush'])).toBeLessThan(m(r2, plain, ['passRush']) - 2);
+});
+test('run blocking: better blockers drive defenders further', () => {
+  const r = createRng(5), b = (v: number) => actorWith({ runBlock: v, strength: v }, [], { pos: 'OG' }), d = (v: number) => actorWith({ blockShedding: v, strength: v }, [], { pos: 'IDL', side: 'D' });
+  expect(mean(Array.from({ length: 2000 }, () => runBlockOutcome(r, b(85), d(60), []).drive))).toBeGreaterThan(mean(Array.from({ length: 2000 }, () => runBlockOutcome(r, b(60), d(85), []).drive)) + 0.8);
+});
