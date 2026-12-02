@@ -8,7 +8,7 @@ import { slow } from './brains/common.js';
 
 export function tackleChance(tackler: Actor, carrier: Actor, helpers: number, closing: number, engaged: boolean, hits: number, sack: boolean, ctx: RatingCtx): number {
   const evade = closing > 7 ? effective(carrier, 'power', ctx) : effective(carrier, 'elusiveness', ctx);
-  return clamp(0.74 + 0.008 * (effective(tackler, 'tackling', ctx) - evade) + 0.14 * helpers + (sack ? 0.12 : 0) - (closing > 11 ? 0.1 : 0) - (engaged ? 0.25 : 0) + 0.1 * (hits - 1), 0.15, 0.97);
+  return clamp(0.85 + 0.008 * (effective(tackler, 'tackling', ctx) - evade) + 0.14 * helpers + (sack ? 0.12 : 0) - (closing > 11 ? 0.1 : 0) - (engaged ? 0.25 : 0) + 0.1 * (hits - 1), 0.15, 0.97);
 }
 export const fumbleChance = (carrier: Actor, ctx: RatingCtx) => 0.012 * (1 + (60 - effective(carrier, 'ballSecurity', ctx)) / 40);
 
@@ -20,7 +20,10 @@ export function attemptTackles(w: World): void {
   if (!c || w.dead || c.mem.wrap !== undefined || c.side === 'D') return;
   const sack = c.slot === 'QB' && !w.scramble && w.carrier === null;
   for (const d of w.actors) {
-    if (d.side !== 'D' || (d.mem.cool as number ?? 0) > w.t || Math.hypot(d.x - c.x, d.y - c.y) > 1.3) continue;
+    if (d.side !== 'D' || (d.mem.cool as number ?? 0) > w.t) continue;
+    const gapNow = Math.hypot(d.x - c.x, d.y - c.y);
+    const closingIn = gapNow > 0 ? ((c.x - d.x) * (d.vx - c.vx) + (c.y - d.y) * (d.vy - c.vy)) / gapNow : 0;
+    if (gapNow > 1.3 && !(gapNow <= 1.45 && closingIn > 2)) continue;   // a lunge only when closing hard
     const engaged = blockOn(w, d) !== undefined;
     if (engaged && !w.rng.chance(0.05)) continue;
     d.mem.cool = w.t + 0.75;

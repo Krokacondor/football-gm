@@ -48,7 +48,11 @@ export function resolveCatch(w: World): void {
   w.log.add({ kind: 'catch', actors: contested ? [rec.id, near!.d.id] : [rec.id], inputs: { reach: Math.round(recDist * 10) / 10, defender: Math.round((near?.L ?? 99) * 10) / 10 },
     chance: p, ok: caught, outcome: pick ? `intercepted by ${near!.d.slot}` : caught ? `caught (${Math.round(p * 100)}% chance)` : contested ? `broken up (${Math.round(p * 100)}% chance)` : `dropped or off target (${Math.round(p * 100)}% chance)` });
   if (pick) { w.ball.mode = 'held'; w.ball.holder = near!.d; w.events.push({ t: w.t, kind: 'interception', actor: near!.d.id }); endPlay(w, 'interception'); return; }
-  if (caught) { w.ball.mode = 'held'; w.ball.holder = rec; w.carrier = rec; rec.mem.since = w.t; w.events.push({ t: w.t, kind: 'catch', actor: rec.id }); return; }
+  if (caught) {
+    // Securing the catch costs speed; better after-catch players keep more of it.
+    const keep = 0.5 + effective(rec, 'afterCatch', { tags }) / 300; rec.vx *= keep; rec.vy *= keep;
+    w.ball.mode = 'held'; w.ball.holder = rec; w.carrier = rec; rec.mem.since = w.t; w.events.push({ t: w.t, kind: 'catch', actor: rec.id }); return;
+  }
   w.ball.mode = 'dead'; w.events.push({ t: w.t, kind: 'incomplete', actor: rec.id }); endPlay(w, 'incomplete');
 }
 

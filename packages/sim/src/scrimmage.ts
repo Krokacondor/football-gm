@@ -24,11 +24,12 @@ function describe(r: PlayResult, names: ReadonlyMap<string, string>, playName: s
     case 'throwaway': return `${playName}: ${n(o.passer)} throws it away.`;
     case 'interception': return `${playName}: ${n(o.passer)} pass intercepted by ${n(o.stats.int)}.`;
     case 'sack': return `${playName}: ${n(o.ballCarrier)} sacked for ${gain}${tk}.`;
-    case 'touchdown': return o.stats.completion ? `${playName}: ${n(o.passer)} pass to ${n(o.ballCarrier)}, ${yd(y)} TOUCHDOWN.` : `${playName}: ${n(o.ballCarrier)} runs ${yd(y)} for a TOUCHDOWN.`;
+    case 'touchdown': return o.stats.completion ? `${playName}: ${n(o.passer)} pass to ${n(o.ballCarrier)}, ${yd(y)} TOUCHDOWN.` : `${playName}: ${n(o.ballCarrier)} ${r.events.some(e => e.kind === 'scramble') ? 'scrambles' : 'runs'} ${yd(y)} for a TOUCHDOWN.`;
     case 'fumble': return `${playName}: ${n(o.ballCarrier)} fumbles; the defense recovers.`;
     default: {
       const ob = o.end === 'outOfBounds' ? ', out of bounds' : '';
-      return o.stats.completion ? `${playName}: ${n(o.passer)} pass complete to ${n(o.ballCarrier)} for ${gain}${ob}${tk}.` : `${playName}: ${n(o.ballCarrier)} runs for ${gain}${ob}${tk}.`;
+      const verb = r.events.some(e => e.kind === 'scramble') ? 'scrambles' : 'runs';
+      return o.stats.completion ? `${playName}: ${n(o.passer)} pass complete to ${n(o.ballCarrier)} for ${gain}${ob}${tk}.` : `${playName}: ${n(o.ballCarrier)} ${verb} for ${gain}${ob}${tk}.`;
     }
   }
 }

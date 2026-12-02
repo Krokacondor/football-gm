@@ -19,3 +19,4 @@ export * from './play.js';
 export * from './recording.js';
 export * from './calls.js';
 export * from './scrimmage.js';
+export * from './stats.js';

@@ -87,7 +87,8 @@ export const qbPass: Brain = (qb, w) => {
   const play = w.play!, gun = (w.shared.snapTime as number) > 0.3;
   const setX = gun ? -7.2 : play.dropSteps === 3 ? -4.6 : -7.2;
   const m = qb.mem;
-  if (m.nextRead === undefined) { m.nextRead = gun ? 1.5 : play.dropSteps === 3 ? 1.0 : 1.55; m.readI = 0; m.felt = 0; m.lastLane = 0; m.waits = 0; }
+  const quick = play.tags.includes('quick');
+  if (m.nextRead === undefined) { m.nextRead = quick ? 0.95 : gun ? 1.5 : play.dropSteps === 3 ? 1.0 : 1.55; m.readI = 0; m.felt = 0; m.lastLane = 0; m.waits = 0; }
   // Pocket: settle at the set point, then slide away from heat.
   let px = 0, py = 0, heat = 9, hot: Actor | undefined;
   for (const d of w.actors) {
@@ -119,10 +120,10 @@ export const qbPass: Brain = (qb, w) => {
   const readI = m.readI as number, lap = Math.floor(readI / reads.length), r = w.byId.get(`O:${reads[readI % reads.length]}`)!;
   const route = play.routes?.[r.slot]?.route ?? 'go';
   const ready = (r.mem.broke === true || (QUICK_READY.has(route) && (r.mem.wi as number ?? 0) >= 1)) && r.x > -2;
-  if (!ready && (m.waits as number) < 3 && !m.felt) { m.waits = (m.waits as number) + 1; m.nextRead = w.t + 0.2; return; }
+  if (!ready && (m.waits as number) < (readI === 0 ? 5 : 3) && !m.felt) { m.waits = (m.waits as number) + 1; m.nextRead = w.t + 0.2; return; }
   m.waits = 0;
   const e = evaluateThrow(w, qb, r), see = perceivedOpen(w.rng, e, qb, ctx), dist = Math.hypot(e.x - qb.x, e.y - qb.y);
-  const need = (e.x > 22 ? 2.8 : 1.5) - lap * 0.3 - (m.felt ? 0.7 : 0) - (heat < 2.5 ? 0.4 : 0);
+  const need = 1.2 + Math.max(0, e.x - 8) * 0.09 - lap * 0.3 - (m.felt ? 0.7 : 0) - (heat < 2.5 ? 0.4 : 0);
   const ok = ready && see > need && dist <= 48;
   w.log.add({ kind: 'read', actors: [qb.id, r.id], inputs: { seen: Math.round(Math.max(0, see) * 10) / 10, actual: Math.round(Math.max(0, e.open) * 10) / 10, need: Math.round(need * 10) / 10 },
     ok, outcome: !ready ? `${r.slot} not ready, moves on` : ok ? `sees ${r.slot} open, throws` : `${r.slot} covered, moves on` });

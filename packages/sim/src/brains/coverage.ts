@@ -67,14 +67,21 @@ export const zoneCover: Brain = (self, w) => {
   const lm = LANDMARKS[c.landmark], cy = w.losY * 0.5 + lm.y;
   const recv = w.actors.filter(a => a.side === 'O' && ['X', 'Z', 'H', 'H2', 'Y', 'Y2', 'RB', 'FB'].includes(a.slot));
   if (isDeep(c.landmark)) {
-    const inZone = recv.filter(r => r.y - w.losY * 0.5 >= lm.lo! && r.y - w.losY * 0.5 <= lm.hi! && r.x > 5).sort((a, b) => b.x - a.x)[0];
+    const threats = recv.filter(r => r.y - w.losY * 0.5 >= lm.lo! && r.y - w.losY * 0.5 <= lm.hi! && r.x > 5).sort((a, b) => b.x - a.x).slice(0, 2);
     let x = lm.x, y = cy;
-    if (inZone) { const lag = lagOf(self, w), q = past(w, inZone, lag); x = Math.max(lm.x - 4, q.x + q.vx * (lag + 0.4) + 3); y = cy * 0.45 + (q.y + q.vy * lag) * 0.55; }
+    if (threats.length) {
+      // Stay deeper than the deepest threat; with two vertical threats, split them until the ball tells you which.
+      const lag = lagOf(self, w), qs = threats.map(t => past(w, t, lag));
+      x = Math.max(lm.x - 4, ...qs.map(q => q.x + q.vx * (lag + 0.4) + 3));
+      const ty = qs.length === 2 && Math.abs(qs[0].x - qs[1].x) < 6 ? (qs[0].y + qs[1].y) / 2 : qs[0].y + qs[0].vy * lag;
+      y = cy * 0.45 + ty * 0.55;
+    }
     go(self, w, x, y, { k: w.t < 0.5 ? 0.75 : 1 }); return;
   }
-  let x = lm.x, y = cy, best: Actor | undefined, bd = 9;
+  const reach = 9;
+  let x = lm.x, y = cy, best: Actor | undefined, bd = reach;
   for (const r of recv) { const d = Math.hypot(r.x - lm.x, r.y - cy); if (r.x > -0.5 && d < bd) { bd = d; best = r; } }
-  if (best && w.t > 0.8) { const lag = lagOf(self, w), q = past(w, best, lag), wt = clamp(1 - bd / 9, 0, 0.8); x = lm.x * (1 - wt) + (q.x + 0.8) * wt; y = cy * (1 - wt) + q.y * wt; }
+  if (best && w.t > 0.8) { const lag = lagOf(self, w), q = past(w, best, lag), wt = clamp(1 - bd / reach, 0, 0.8); x = lm.x * (1 - wt) + (q.x + 0.8) * wt; y = cy * (1 - wt) + q.y * wt; }
   go(self, w, x, y, { k: 0.8 });
 };
 

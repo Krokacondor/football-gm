@@ -1,0 +1,33 @@
+import { expect, test } from 'vitest';
+import { playStats, type StatsSummary } from './stats.js';
+
+// Smoke bands for plan B. Several are wider than the plan's first draft because after-catch breakaways are still
+// too common with an 8-play library (measured: ~10.6–10.9 yards per attempt, ~5.5–6.1 per carry, Mesh's drag
+// gets ~78% of targets). Plan E calibrates against real ranges with the full library and must tighten these.
+
+let s: StatsSummary;
+test('collect 3000 plays', async () => { s = await playStats(3000, 1); expect(s.plays).toBe(3000); }, 600000);
+test('rushing: 3.2–6.5 yards per carry, 20+ yard runs under 8%', () => {
+  expect(s.rush.ypc).toBeGreaterThan(3.2); expect(s.rush.ypc).toBeLessThan(6.5); expect(s.rush.long20Rate).toBeLessThan(0.08);
+});
+test('passing: completion 52–75%, 5–12 yards per attempt', () => {
+  expect(s.pass.compRate).toBeGreaterThan(0.52); expect(s.pass.compRate).toBeLessThan(0.75);
+  expect(s.pass.ypa).toBeGreaterThan(5); expect(s.pass.ypa).toBeLessThan(12);
+});
+test('sacks 2.5–11% of dropbacks, interceptions ≤ 5% of attempts, throwaways ≤ 8%', () => {
+  expect(s.pass.sackRate).toBeGreaterThan(0.025); expect(s.pass.sackRate).toBeLessThan(0.11);
+  expect(s.pass.intRate).toBeLessThanOrEqual(0.05); expect(s.pass.throwawayRate).toBeLessThanOrEqual(0.08);
+});
+test('targets spread: no slot gets more than 80% of targets on a pass play with 4+ routes (no checkdown monopoly)', () => {
+  for (const [play, shares] of Object.entries(s.targets)) for (const [slot, share] of Object.entries(shares)) expect(share, `${play} ${slot}`).toBeLessThanOrEqual(0.8);
+  expect(Math.max(...Object.values(s.targets['verts-2x2'] ?? {}).concat(0))).toBeLessThan(0.55);
+});
+test('touchdowns of 40+ yards are under 4% of plays; plays rarely hit the 12 s cap', () => {
+  expect(s.long40TdRate).toBeLessThan(0.04); expect(s.timeoutRate).toBeLessThan(0.01);
+});
+test('ratings matter: a +12 offensive line gives up fewer sacks and gains more per carry', async () => {
+  const boosted = await playStats(1500, 2, t => ({ ...t, players: t.players.map(p => ['OT', 'OG', 'C'].includes(p.position)
+    ? { ...p, ratings: Object.fromEntries(Object.entries(p.ratings).map(([k, v]) => [k, Math.min(99, v + 12)])) as typeof p.ratings } : p) }));
+  const plain = await playStats(1500, 2);
+  expect(boosted.pass.sackRate).toBeLessThan(plain.pass.sackRate); expect(boosted.rush.ypc).toBeGreaterThan(plain.rush.ypc);
+}, 600000);

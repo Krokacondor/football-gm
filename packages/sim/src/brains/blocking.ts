@@ -14,7 +14,7 @@ export function passBlockOutcome(rng: Rng, blocker: Actor, rusher: Actor, help: 
   const bVal = 0.6 * effective(blocker, power ? 'passBlockPower' : 'passBlockFinesse', bt) + 0.4 * effective(blocker, 'strength', bt);
   const rVal = 0.6 * effective(rusher, power ? 'powerRush' : 'finesseRush', rt) + 0.4 * effective(rusher, 'strength', rt);
   const margin = opposed(rng, bVal, rVal, 10);
-  return { margin, move: power ? 'power' : 'finesse', holdTime: clamp(2.75 + 0.045 * margin + (help ? 1.1 : 0), 1.05, 7), push: clamp(0.62 - 0.02 * margin, 0.1, 1.3) };
+  return { margin, move: power ? 'power' : 'finesse', holdTime: clamp(2.25 + 0.045 * margin + (help ? 1.1 : 0), 1.05, 7), push: clamp(0.62 - 0.02 * margin, 0.1, 1.3) };
 }
 export function runBlockOutcome(rng: Rng, blocker: Actor, defender: Actor, tags: Tags) {
   const bt = { tags: [...tags, 'runBlock' as const] }, dt = { tags: [...tags, 'runDefense' as const] };
@@ -86,7 +86,8 @@ export const runBlock: Brain = (self, w) => {
   if (near && w.t >= (self.mem.shedRetry as number ?? 0)) {
     self.mem.shedRetry = w.t + 0.5;
     const ctx = { tags: [...w.tags, 'runDefense' as const] };
-    const m = opposed(w.rng, effective(d, 'blockShedding', ctx), effective(self, 'runBlock', { tags: [...w.tags, 'runBlock' as const] }) + 6, 10);
+    const stalk = b.kind === 'stalk', bonus = stalk ? -4 : 6;   // receivers' stalk blocks are easier to shed than linemen's
+    const m = opposed(w.rng, effective(d, stalk ? 'tackling' : 'blockShedding', ctx), effective(self, 'runBlock', { tags: [...w.tags, 'runBlock' as const] }) + bonus, 10);
     if (m > 0) b.shedAt = w.t;
   }
   if ((b.shedAt !== undefined && w.t >= b.shedAt + (near ? 0 : 0.9)) || Math.hypot(self.x - d.x, self.y - d.y) > 2.3) {
