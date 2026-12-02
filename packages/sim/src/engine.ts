@@ -2,7 +2,7 @@ import { createRng, type Rng } from '@fgm/core';
 import type { SituationTag } from '@fgm/people';
 import type { Actor } from './actors.js';
 import { CheckLog } from './checks.js';
-import { DT } from './constants.js';
+import { DT, HALF_WIDTH } from './constants.js';
 import { integrate } from './kinematics.js';
 import type { DefenseCall, OffensePlay } from './playbook/schema.js';
 import type { BlockAssignment } from './rules/protection.js';
@@ -65,8 +65,9 @@ export function separate(w: World): void {
 export function stepWorld(w: World): void {
   for (const a of w.actors) { const h = w.hist.get(a.id) ?? []; h.push({ x: a.x, y: a.y, vx: a.vx, vy: a.vy }); if (h.length > 60) h.shift(); w.hist.set(a.id, h); }
   if (w.dead) {
-    const k = Math.exp(-2.6 * DT);
-    for (const a of w.actors) { a.vx *= k; a.vy *= k; integrate(a); }
+    const k = Math.exp(-2.6 * DT), out = Math.exp(-8 * DT);
+    // After the whistle everyone eases up; anyone past the sideline pulls up hard.
+    for (const a of w.actors) { const m = Math.abs(a.y) > HALF_WIDTH ? out : k; a.vx *= m; a.vy *= m; integrate(a); }
     if (w.ball.holder) { w.ball.x = w.ball.holder.x + 0.35; w.ball.y = w.ball.holder.y + 0.2; }
     w.t += DT; return;
   }
