@@ -1,0 +1,74 @@
+import type { Rng } from '@fgm/core';
+import type { SituationTag } from '@fgm/people';
+import type { Actor } from './actors.js';
+import { clamp } from './checks.js';
+import type { World } from './engine.js';
+import { effective, type RatingCtx } from './ratings.js';
+
+export const ballSpeed = (qb: Actor, ctx: RatingCtx) => 17 + effective(qb, 'armStrength', ctx) * 0.06;
+
+/** Where a throw lands relative to the aim point. Accuracy rating by depth; pressure multiplies the scatter. */
+export function throwScatter(rng: Rng, qb: Actor, distance: number, hurried: number, tags: readonly SituationTag[]): { dx: number; dy: number } {
+  const key = distance < 10 ? 'shortAccuracy' : distance < 20 ? 'mediumAccuracy' : 'deepAccuracy';
+  const acc = effective(qb, key, { tags: [...tags, distance >= 20 ? 'deepPass' : 'shortPass'] });
+  const sigma = distance * 0.021 * (1.9 - acc / 100) * hurried;
+  return { dx: rng.normal(0, sigma), dy: rng.normal(0, sigma) };
+}
+
+/** Chance the receiver secures the ball: reach (0 beyond 1.6 yd), hands, and a defender contesting at the catch point. */
+export function catchChance(rec: Actor, recDist: number, def: Actor | undefined, defDist: number, ctx: RatingCtx): number {
+  const reach = clamp(1 - (recDist - 0.6) / 1.0, 0, 1);
+  if (reach === 0) return 0;
+  const contest = def ? clamp((1.9 - defDist) / 1.6, 0, 1) : 0;
+  const hands = contest > 0.3 ? 0.5 * effective(rec, 'hands', ctx) + 0.5 * effective(rec, 'contestedCatch', ctx) : effective(rec, 'hands', ctx);
+  const skill = def ? effective(def, 'ballSkills', ctx) : 50;
+  return clamp(reach * (0.62 + hands * 0.0042) * (1 - contest * (0.35 + skill * 0.003)), 0, 0.99);
+}
+
+/** Launch the ball at a target point. target = null for a throwaway. */
+export function launch(w: World, qb: Actor, toX: number, toY: number, T: number, target: Actor | null): void {
+  w.ball.mode = 'air'; w.ball.holder = null;
+  const dist = Math.hypot(toX - qb.x, toY - qb.y);
+  w.ball.flight = { t0: w.t, T, fromX: qb.x, fromY: qb.y, toX, toY, apex: 0.4 + 0.07 * dist, target: target?.id ?? null };
+  w.events.push({ t: w.t, kind: target ? 'throw' : 'throwaway', actor: target?.id });
+}
+
+export function resolveCatch(w: World): void {
+  const f = w.ball.flight!, rec = f.target ? w.byId.get(f.target) : undefined;
+  w.ball.flight = undefined;
+  if (!rec) { endPlay(w, 'throwaway'); w.ball.mode = 'dead'; return; }
+  const tags: SituationTag[] = [...w.tags, f.toX > 20 ? 'deepPass' : 'shortPass'];
+  const recDist = Math.hypot(rec.x - f.toX, rec.y - f.toY);
+  const defs = w.actors.filter(a => a.side === 'D').map(d => ({ d, L: Math.hypot(d.x - f.toX, d.y - f.toY) })).sort((a, b) => a.L - b.L);
+  const near = defs[0];
+  const p = catchChance(rec, recDist, near?.d, near?.L ?? 99, { tags });
+  const pickP = near && near.L < 1 && near.L < recDist - 0.2 ? 0.28 * (effective(near.d, 'ballSkills', { tags }) / 70) : 0;
+  const pick = w.rng.chance(pickP), caught = !pick && w.rng.chance(p);
+  const contested = (near?.L ?? 99) < 1.9;
+  w.log.add({ kind: 'catch', actors: contested ? [rec.id, near!.d.id] : [rec.id], inputs: { reach: Math.round(recDist * 10) / 10, defender: Math.round((near?.L ?? 99) * 10) / 10 },
+    chance: p, ok: caught, outcome: pick ? `intercepted by ${near!.d.slot}` : caught ? `caught (${Math.round(p * 100)}% chance)` : contested ? `broken up (${Math.round(p * 100)}% chance)` : `dropped or off target (${Math.round(p * 100)}% chance)` });
+  if (pick) { w.ball.mode = 'held'; w.ball.holder = near!.d; w.events.push({ t: w.t, kind: 'interception', actor: near!.d.id }); endPlay(w, 'interception'); return; }
+  if (caught) { w.ball.mode = 'held'; w.ball.holder = rec; w.carrier = rec; rec.mem.since = w.t; w.events.push({ t: w.t, kind: 'catch', actor: rec.id }); return; }
+  w.ball.mode = 'dead'; w.events.push({ t: w.t, kind: 'incomplete', actor: rec.id }); endPlay(w, 'incomplete');
+}
+
+export function endPlay(w: World, why: string): void { if (!w.dead) { w.dead = why; w.deadAt = w.t; } }
+
+/** Per-step ball handling: snap travel, carried ball, flight and arrival. */
+export function ballSystem(w: World): void {
+  const qb = w.byId.get('O:QB')!, snapT = (w.shared.snapTime as number) ?? 0.45;
+  if (w.ball.mode === 'snap') {
+    const c = w.byId.get('O:C')!, u = clamp(w.t / snapT, 0, 1);
+    w.ball.x = c.x + 0.4 + (qb.x - c.x - 0.4) * u; w.ball.y = c.y + (qb.y - c.y) * u; w.ball.z = 0.5 + u * 0.6;
+    if (u >= 1) { w.ball.mode = 'held'; w.ball.holder = qb; w.events.push({ t: w.t, kind: 'snap', actor: qb.id }); }
+    return;
+  }
+  if (w.ball.mode === 'air' && w.ball.flight) {
+    const f = w.ball.flight, u = (w.t - f.t0) / f.T;
+    w.ball.x = f.fromX + (f.toX - f.fromX) * Math.min(1, u); w.ball.y = f.fromY + (f.toY - f.fromY) * Math.min(1, u);
+    w.ball.z = 1.8 + Math.sin(Math.PI * clamp(u, 0, 1)) * f.apex;
+    if (u >= 1) resolveCatch(w);
+    return;
+  }
+  if (w.ball.holder) { w.ball.x = w.ball.holder.x + 0.35; w.ball.y = w.ball.holder.y + 0.2; w.ball.z = 1; }
+}

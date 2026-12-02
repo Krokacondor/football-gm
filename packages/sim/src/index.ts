@@ -11,3 +11,5 @@ export * from './engine.js';
 export * from './rules/protection.js';
 export * from './rules/runblock.js';
 export * from './rules/coverage.js';
+export * from './ball.js';
+export * from './setup.js';
