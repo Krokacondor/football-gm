@@ -17,8 +17,10 @@ test('deterministic', () => {
   const a = simulatePlay(base('dagger-trips', 'c3-sky', 5)), b = simulatePlay(base('dagger-trips', 'c3-sky', 5));
   expect(JSON.stringify({ c: a.checks, o: a.outcome, f: a.frames.map(f => Array.from(f.pos)) })).toBe(JSON.stringify({ c: b.checks, o: b.outcome, f: b.frames.map(f => Array.from(f.pos)) }));
 });
-test('invariants over 2000 plays: 11 per side, finite, on the field, speed limits, whistle by 12 s', () => {
+const breathe = () => new Promise<void>(r => setImmediate(r));
+test('invariants over 2000 plays: 11 per side, finite, on the field, speed limits, whistle by 12 s', async () => {
   for (let s = 1; s <= 2000; s++) {
+    if (s % 50 === 0) await breathe();
     const [p, d] = pairs[s % pairs.length], r = simulatePlay(base(p, d, s, s % 2 === 0, [-8, 0, 8][s % 3]));
     expect(r.actors.filter(a => a.side === 'O')).toHaveLength(11); expect(r.actors.filter(a => a.side === 'D')).toHaveLength(11);
     expect(r.deadAt).toBeLessThanOrEqual(MAX_PLAY_SECONDS);
@@ -35,8 +37,9 @@ test('invariants over 2000 plays: 11 per side, finite, on the field, speed limit
     expect(r.outcome.spotX).toBeGreaterThanOrEqual(0); expect(r.outcome.spotX).toBeLessThanOrEqual(100);
   }
 }, 300000);
-test('picture agrees with result: catches within 1.6 yd of the ball, tackles within 1.3 yd', () => {
+test('picture agrees with result: catches within 1.6 yd of the ball, tackles within 1.3 yd', async () => {
   for (let s = 1; s <= 400; s++) {
+    if (s % 50 === 0) await breathe();
     const [p, d] = pairs[s % pairs.length], r = simulatePlay(base(p, d, s));
     const at = (t: number) => r.frames.reduce((best, f) => Math.abs(f.t - t) < Math.abs(best.t - t) ? f : best);
     const idx = (id: string) => r.actors.findIndex(a => a.id === id);
@@ -51,9 +54,10 @@ test('picture agrees with result: catches within 1.6 yd of the ball, tackles wit
     }
   }
 }, 120000);
-test('motion sanity: sharp direction flips without an event are rare', () => {
+test('motion sanity: sharp direction flips without an event are rare', async () => {
   let flips = 0; const N = 500;
   for (let s = 1; s <= N; s++) {
+    if (s % 50 === 0) await breathe();
     const [p, d] = pairs[s % pairs.length], r = simulatePlay(base(p, d, s));
     const live = r.frames.filter(f => f.t >= 0 && f.t <= r.deadAt);
     for (let i = 0; i < 22; i++) for (let k = 6; k < live.length - 6; k += 6) {
@@ -72,11 +76,11 @@ function uniformTeam(t: Team): Team {
     const c = canon.get(p.position)!; return { ...p, ratings: c.ratings, traits: [], morale: 50 }; });
   return { ...t, players };
 }
-test('mirrored plays produce mirrored outcome rates', () => {
+test('mirrored plays produce mirrored outcome rates', async () => {
   const off = uniformTeam(L.teams[0]), def = uniformTeam(L.teams[1]), N = 1500;
   for (const id of ['iz-gun', 'dagger-trips']) {
-    const m = (flip: boolean) => { let t = 0; for (let s = 1; s <= N; s++) t += simulatePlay({ ...base(id, 'c3-sky', s, flip), offense: off, defense: def }).outcome.yards; return t / N; };
-    expect(Math.abs(m(true) - m(false)), id).toBeLessThan(1.0);
+    const m = async (flip: boolean) => { let t = 0; for (let s = 1; s <= N; s++) { if (s % 50 === 0) await breathe(); t += simulatePlay({ ...base(id, 'c3-sky', s, flip), offense: off, defense: def }).outcome.yards; } return t / N; };
+    expect(Math.abs((await m(true)) - (await m(false))), id).toBeLessThan(1.0);
   }
 }, 600000);
 test('fatigue builds, more for linemen and less with stamina', () => {
