@@ -1,0 +1,2 @@
+{ "name": "@fgm/people", "version": "0.0.0", "private": true, "type": "module",
+  "exports": { ".": "./src/index.ts" }, "dependencies": { "@fgm/core": "*" } }
