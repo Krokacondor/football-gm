@@ -6,6 +6,7 @@ import type { Brain, World } from '../engine.js';
 import { routePath } from '../playbook/routes.js';
 import { effective } from '../ratings.js';
 import type { CoverAssignment } from '../rules/coverage.js';
+import { convoy } from './carrier.js';
 import { go, qbOf } from './common.js';
 
 type Pt = { x: number; y: number };
@@ -54,7 +55,7 @@ export const routeRunner: Brain = (self, w) => {
   const flight = w.ball.flight;
   if (w.ball.mode === 'air' && flight?.target === self.id) { go(self, w, flight.toX, flight.toY, { arrive: Math.hypot(self.x - flight.toX, self.y - flight.toY) < 0.6 }); return; }
   if (w.scramble) { scrambleDrill(self, w); return; }
-  if (w.carrier && w.carrier !== self && w.carrier !== qbOf(w)) { go(self, w, self.x + 2, self.y + (w.carrier.y - self.y) * 0.3, { k: 0.6 }); return; }
+  if (w.carrier && w.carrier !== self && w.carrier !== qbOf(w)) { convoy(self, w); return; }
   const path = (w.shared.paths as Record<string, Pt[]> | undefined)?.[self.id];
   if (!path || w.t < (self.mem.startAt as number ?? 0.1)) return;
   const i = self.mem.wi as number ?? 0, wp = path[i], next = path[i + 1];

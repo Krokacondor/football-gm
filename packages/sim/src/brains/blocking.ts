@@ -4,6 +4,7 @@ import type { Actor } from '../actors.js';
 import { clamp, opposed } from '../checks.js';
 import { addBlock, blockOn, type Brain, type World } from '../engine.js';
 import { effective } from '../ratings.js';
+import { convoy } from './carrier.js';
 import { go, qbOf, sideOf, slow } from './common.js';
 
 type Tags = readonly SituationTag[];
@@ -28,7 +29,8 @@ const targetOf = (w: World, slot: string | undefined) => (slot ? w.byId.get(`D:$
 
 export const passBlock: Brain = (self, w) => {
   const qb = qbOf(w), b = myBlock(w, self);
-  if (w.ball.mode === 'air' || (w.carrier && w.carrier !== qb) || w.scramble) { go(self, w, self.x + 1.5, self.y + (w.carrier ? (w.carrier.y - self.y) * 0.3 : 0), { k: 0.4 }); return; }
+  if ((w.carrier && w.carrier !== qb) || w.scramble) { convoy(self, w); return; }
+  if (w.ball.mode === 'air') { go(self, w, self.x + 1, self.y, { k: 0.3 }); return; }
   if (!b) { go(self, w, qb.x + 1.6, qb.y + (self.y - qb.y) * 0.7, { k: 0.5 }); return; }
   const d = targetOf(w, b.target);
   if (self.mem.hx === undefined) { const out = sideOf(self.y, w.losY); self.mem.hx = self.x - (self.slot.endsWith('T') ? 2.3 : 1.6); self.mem.hy = self.y + (self.slot.endsWith('T') ? out * 0.5 : 0); }
@@ -53,7 +55,7 @@ export const passBlock: Brain = (self, w) => {
 
 export const runBlock: Brain = (self, w) => {
   const b = myBlock(w, self);
-  if (!b) { const c = w.carrier; go(self, w, self.x + 1.5, c ? self.y + (c.y - self.y) * 0.3 : self.y, { k: 0.5 }); return; }
+  if (!b) { if (w.carrier) convoy(self, w); else go(self, w, self.x + 1.5, self.y, { k: 0.5 }); return; }
   const d = targetOf(w, b.target);
   if (b.kind === 'pull' && b.path && b.pathIdx < b.path.length && b.engagedAt === undefined) {
     const [px, py] = b.path[b.pathIdx]; go(self, w, px, py, { arrive: false });
@@ -80,7 +82,14 @@ export const runBlock: Brain = (self, w) => {
   }
   go(self, w, d.x - dir[0] * 1.02, d.y - dir[1] * 1.02, { cap: 4 });
   const near = w.carrier !== null && Math.hypot(w.carrier.x - d.x, w.carrier.y - d.y) < 2.2;
-  if ((b.shedAt !== undefined && w.t > b.shedAt + (near ? 0 : 0.9)) || Math.hypot(self.x - d.x, self.y - d.y) > 2.3) {
+  // A defender next to the ball fights to get off the block: one shed check, retried every 0.5 s.
+  if (near && w.t >= (self.mem.shedRetry as number ?? 0)) {
+    self.mem.shedRetry = w.t + 0.5;
+    const ctx = { tags: [...w.tags, 'runDefense' as const] };
+    const m = opposed(w.rng, effective(d, 'blockShedding', ctx), effective(self, 'runBlock', { tags: [...w.tags, 'runBlock' as const] }) + 6, 10);
+    if (m > 0) b.shedAt = w.t;
+  }
+  if ((b.shedAt !== undefined && w.t >= b.shedAt + (near ? 0 : 0.9)) || Math.hypot(self.x - d.x, self.y - d.y) > 2.3) {
     b.done = true; d.mem.free = 1; slow(self, w, 0.4, 0.5);
     if (near) w.log.add({ kind: 'shed', actors: [d.id, self.id], inputs: {}, ok: false, outcome: `${d.slot} sheds ${self.slot}` });
   }

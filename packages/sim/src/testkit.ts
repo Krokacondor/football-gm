@@ -1,5 +1,5 @@
-import { RATING_KEYS, type Position, type Ratings } from '@fgm/core';
-import type { Player } from '@fgm/people';
+import { createRng, RATING_KEYS, type Position, type Ratings } from '@fgm/core';
+import { generatePlayer, type Player } from '@fgm/people';
 import { makeActor, type Actor, type Side } from './actors.js';
 
 /** Test helper: a player with every rating at `base` plus overrides. */
@@ -31,8 +31,11 @@ export function alignedWorld(playId: string, callId: string, o: { seed?: number;
   const posOf = (slot: string, side: Side): Position => side === 'O'
     ? ({ QB: 'QB', RB: 'RB', FB: 'FB', X: 'WR', Z: 'WR', H: 'WR', H2: 'WR', Y: 'TE', Y2: 'TE', LT: 'OT', RT: 'OT', LG: 'OG', RG: 'OG', C: 'C' } as Record<string, Position>)[slot]
     : (front.slots.find(s => s.slot === slot)!.role === 'DL' ? 'IDL' : ({ EDGE: 'EDGE', LB: 'LB', CB: 'CB', NB: 'CB', S: 'S' } as Record<string, Position>)[front.slots.find(s => s.slot === slot)!.role]);
+  const gen = createRng((o.seed ?? 1) * 7717 + 13);
   const actors = [...off.map(a => ({ a, side: 'O' as Side })), ...def.map(a => ({ a, side: 'D' as Side }))].map(({ a, side }) => {
-    const p = fakePlayer({}, [], posOf(a.slot, side), o.rating ?? 70, `${side}${a.slot}`);
+    // Realistic position profiles by default (talent 0.4 = typical starter); a fixed `rating` makes everyone identical.
+    const p = o.rating !== undefined ? fakePlayer({}, [], posOf(a.slot, side), o.rating, `${side}${a.slot}`)
+      : { ...generatePlayer(gen, `${side}${a.slot}`, { position: posOf(a.slot, side), talent: 0.4 }), traits: [] as string[], morale: 50 };
     const act = makeActor(p, side, a.slot, a.x, a.y, 0); o.over?.(act); return act;
   });
   const w = miniWorld({ actors, seed: o.seed ?? 1, play, call, losY });

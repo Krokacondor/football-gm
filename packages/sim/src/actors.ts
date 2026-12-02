@@ -8,7 +8,7 @@ export interface Actor extends Body {
   id: string; playerId: string; side: Side; slot: string; pos: Position;
   base: Ratings; traits: string[]; morale: number; fatigue: number;
   lim: Limits; brain: string;
-  mem: Record<string, number | string | boolean | undefined>;
+  mem: Record<string, number | string | boolean | undefined | [number, number][]>;
 }
 export type Personnel = '11' | '12' | '21' | '10';
 const TIRED = 0.85;

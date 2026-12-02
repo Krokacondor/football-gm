@@ -6,6 +6,7 @@ import { assignCoverage, isDeep, LANDMARKS, type CoverAssignment } from '../rule
 import type { Alignment } from '../playbook/align.js';
 import type { Front } from '../playbook/schema.js';
 import { chase, go, qbOf } from './common.js';
+import { drivenByBlock } from './rush.js';
 
 /** Assign coverage for the snap and give each defender a reaction time. */
 export function prepareCoverage(w: World): void {
@@ -14,12 +15,18 @@ export function prepareCoverage(w: World): void {
     const c = (w.shared.cover as Record<string, CoverAssignment>)[d.slot];
     const cov = effective(d, c?.kind === 'man' ? 'manCoverage' : 'zoneCoverage', { tags: w.tags });
     d.mem.react = clamp(0.36 - cov * 0.002 + w.rng.normal(0, 0.03), 0.12, 0.5);
+    const role = (w.shared.front as Front).slots.find(s => s.slot === d.slot)?.role;
+    // Seconds after the snap a defender recognises a run: linebackers fast, box safeties next, deep defenders last.
+    const rr = effective(d, 'runRecognition', { tags: [...w.tags, 'runDefense'] });
+    const box = d.x < 10.5, base = role === 'LB' || role === 'EDGE' ? 1.25 : box ? 1.7 : 2.2;
+    d.mem.runRead = clamp(base - 0.006 * rr + w.rng.normal(0, 0.15), 0.45, 2.6);
   }
 }
 const lagOf = (d: Actor, w: World) => (d.mem.react as number ?? 0.25) + ((d.mem.foolUntil as number ?? 0) > w.t ? (d.mem.foolBy as number ?? 0) : 0);
 
 /** Shared reactions: break on a thrown ball, chase a ball carrier once seen. Returns true when handled. */
 export function reactToBall(self: Actor, w: World, manDb: boolean): boolean {
+  if (drivenByBlock(self, w)) return true;
   const f = w.ball.flight;
   if (w.ball.mode === 'air' && f && w.t > f.t0 + (self.mem.react as number ?? 0.25)) {
     const L = Math.hypot(self.x - f.toX, self.y - f.toY);
@@ -27,8 +34,9 @@ export function reactToBall(self: Actor, w: World, manDb: boolean): boolean {
   }
   const c = w.carrier, qb = qbOf(w);
   if (c && (c !== qb || w.scramble)) {
-    const seen = (c.mem.since as number ?? 0) + 0.22 + (manDb && w.scramble ? 0.45 : 0);
-    if (w.t > seen) {
+    let seen = (c.mem.since as number ?? 0) + 0.22 + (manDb && w.scramble ? 0.45 : 0);
+    if (w.play?.kind === 'run') seen = Math.max(seen, self.mem.runRead as number ?? 0);
+    if (w.t > seen || Math.hypot(c.x - self.x, c.y - self.y) < 4) {
       if (self.slot === 'FS' && c.x < self.x - 9) { go(self, w, Math.max(self.x - 1.2, c.x + 8), c.y * 0.8, { k: 0.7 }); return true; }
       chase(self, w, c); return true;
     }

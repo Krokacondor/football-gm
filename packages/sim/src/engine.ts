@@ -21,6 +21,8 @@ export interface World {
   play?: OffensePlay; call?: DefenseCall; losY: number; tags: SituationTag[];
   blocks: Block[]; hist: Map<string, PastState[]>;
   carrier: Actor | null; scramble: boolean; dead: string | null; deadAt: number;
+  /** Brain used by whoever carries the ball (set by setup). */
+  carrierBrain?: Brain;
   /** Extra per-step systems (tackles, ball, end conditions) added by later modules. */
   systems: ((w: World) => void)[];
   /** Free-form shared state for brains (coverage map, reads, etc.). */
@@ -45,11 +47,12 @@ export function addBlock(w: World, b: BlockAssignment): Block {
 export const blockOn = (w: World, defender: Actor): Block | undefined =>
   w.blocks.find(b => b.target === defender.slot && !b.done && b.engagedAt !== undefined && (b.kind !== 'help'));
 
-/** Soft separation: opponents keep 1.02 yd apart, teammates 0.95 yd. Replaced by contact.resolveCollisions in Task 7. */
+/** Soft separation (wrapped tacklers and a carrier's teammates may come closer). */
 export function separate(w: World): void {
   const n = w.actors.length;
   for (let it = 0; it < 2; it++) for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-    const a = w.actors[i], b = w.actors[j], same = a.side === b.side, min = same ? 0.95 : 1.02;
+    const a = w.actors[i], b = w.actors[j], same = a.side === b.side;
+    const min = a.mem.wrap !== undefined || b.mem.wrap !== undefined || (same && (a === w.carrier || b === w.carrier)) ? 0.7 : same ? 0.95 : 1.02;
     const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01;
     if (d >= min) continue;
     const m = ((min - d) / 2) * (same ? 0.5 : 0.9), ux = dx / d, uy = dy / d;
@@ -59,7 +62,16 @@ export function separate(w: World): void {
 
 export function stepWorld(w: World): void {
   for (const a of w.actors) { const h = w.hist.get(a.id) ?? []; h.push({ x: a.x, y: a.y, vx: a.vx, vy: a.vy }); if (h.length > 60) h.shift(); w.hist.set(a.id, h); }
-  for (const a of w.actors) w.brains.get(a.id)?.(a, w);
+  if (w.dead) {
+    const k = Math.exp(-2.6 * DT);
+    for (const a of w.actors) { a.vx *= k; a.vy *= k; integrate(a); }
+    if (w.ball.holder) { w.ball.x = w.ball.holder.x + 0.35; w.ball.y = w.ball.holder.y + 0.2; }
+    w.t += DT; return;
+  }
+  for (const a of w.actors) {
+    const carrying = a === w.carrier && (a.slot !== 'QB' || w.scramble || a.side === 'D');
+    (carrying && w.carrierBrain ? w.carrierBrain : w.brains.get(a.id))?.(a, w);
+  }
   for (const a of w.actors) integrate(a);
   separate(w);
   for (const sys of w.systems) sys(w);

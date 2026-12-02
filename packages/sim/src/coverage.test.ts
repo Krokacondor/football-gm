@@ -41,7 +41,7 @@ test('zone shells cover their landmarks', () => {
 test('man defender stays with a go route for 3 s when ratings are equal', () => {
   const seps: number[] = [];
   for (let s = 1; s <= 200; s++) {
-    const w = alignedWorld('verts-2x2', 'c1-man', { seed: s, brains: (a) => a.slot === 'X' ? routeRunner : a.slot === 'CB1' ? manCover : undefined });
+    const w = alignedWorld('verts-2x2', 'c1-man', { seed: s, rating: 70, brains: (a) => a.slot === 'X' ? routeRunner : a.slot === 'CB1' ? manCover : undefined });
     prepareRoutes(w); prepareCoverage(w);
     runFor(w, 3);
     const x = w.byId.get('O:X')!, cb = w.byId.get('D:CB1')!;
