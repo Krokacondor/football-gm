@@ -16,7 +16,7 @@ export interface PlayInput {
   flip: boolean;
   /** Offense's yard line, 1..99 measured from its own goal line. */
   losX: number;
-  /** Hash: −8, 0 or 8 (local y of the ball). */
+  /** Ball's lateral position: a hash (±3.08) or between them. */
   losY: number;
   down: 1 | 2 | 3 | 4; distance: number;
   fatigue: ReadonlyMap<string, number>; library: Library; seed: number;
@@ -94,7 +94,8 @@ function outcomeOf(w: World, i: PlayInput): PlayOutcome {
     if (end === 'fumble') { possessionChange = true; stats.fumbleLost = true; }
   }
   const finalEnd: PlayEnd = end === 'timeout' ? (c ? 'tackle' : 'sack') : end;
-  const spotX = finalEnd === 'touchdown' ? 100 : Math.max(1, Math.min(99, Math.round(i.losX + endX)));
+  const raw = Math.round(i.losX + endX);
+  const spotX = finalEnd === 'touchdown' || (finalEnd === 'interception' && raw >= 100) ? 100 : Math.max(1, Math.min(99, raw));
   if (finalEnd !== 'touchdown' && finalEnd !== 'incomplete' && finalEnd !== 'throwaway' && finalEnd !== 'interception') yards = spotX - i.losX;
   const tackler = c?.mem.tackler as string | undefined;
   return { end: finalEnd, yards, spotX, possessionChange, ballCarrier: c?.playerId, passer: threw ? qb.playerId : undefined, target: target?.playerId,

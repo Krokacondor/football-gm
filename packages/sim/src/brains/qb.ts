@@ -83,6 +83,7 @@ function throwTo(w: World, qb: Actor, e: ThrowEval, hurried: number, ctx: Rating
 
 export const qbPass: Brain = (qb, w) => {
   if (w.ball.mode === 'snap') return;
+  if (qb.mem.wrap !== undefined) { qb.mem.pendingTarget = undefined; return; }   // being sacked: no more decisions
   if (w.ball.mode === 'air' || w.ball.holder !== qb || w.dead) { go(qb, w, qb.x, qb.y, { k: 0.5 }); return; }
   const play = w.play!, gun = (w.shared.snapTime as number) > 0.3;
   const setX = gun ? -7.2 : play.dropSteps === 3 ? -4.6 : -7.2;

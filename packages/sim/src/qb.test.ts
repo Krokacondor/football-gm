@@ -32,11 +32,11 @@ test('catch is impossible beyond reach and likely when uncontested', () => {
   expect(catchChance(rec, 0.3, def, 6, { tags: [] })).toBeGreaterThanOrEqual(0.85);
   expect(catchChance(rec, 0.3, def, 0.6, { tags: [] })).toBeLessThan(catchChance(rec, 0.3, def, 6, { tags: [] }) - 0.2);
 });
-test('QB never throws beyond 48 yd and gets rid of the ball or runs by 5.4 s against blanket coverage', () => {
+test('QB never throws beyond 48 yd and throws, throws away, runs or is sacked by 5.4 s against blanket coverage', () => {
   for (let s = 1; s <= 40; s++) {
     const w = alignedWorld('verts-2x2', 'c1-man', { seed: s, over: (a) => { if (a.side === 'D' && !['LE', 'RE', 'DT1', 'DT2'].includes(a.slot)) { a.base = { ...a.base, manCoverage: 99, zoneCoverage: 99, speed: 95 }; a.lim.vmax += 0.6; } if (a.side === 'O' && ['X', 'Z', 'H', 'Y', 'RB'].includes(a.slot)) { a.base = { ...a.base, shortRoutes: 30, deepRoutes: 30 }; } } });
     setupPlay(w); runFor(w, 5.4);
-    const thr = w.events.filter(e => e.kind === 'throw' || e.kind === 'throwaway' || e.kind === 'scramble');
+    const thr = w.events.filter(e => ['throw', 'throwaway', 'scramble', 'sack'].includes(e.kind));
     expect(thr.length, `seed ${s}`).toBeGreaterThan(0);
     for (const c of w.log.items.filter(c => c.kind === 'throw')) expect(c.inputs.distance).toBeLessThanOrEqual(48);
   }

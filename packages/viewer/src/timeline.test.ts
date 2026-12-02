@@ -32,4 +32,6 @@ test('scoreboard shows the state before a play during it and updates after it', 
 test('camera leads the ball toward the offense goal; reduced motion snaps', () => {
   expect(cameraTarget(40, 1)).toBe(47); expect(cameraTarget(40, -1)).toBe(33);
   expect(nextCamera(10, 40, 0.016, true)).toBe(40); const c = nextCamera(10, 40, 0.016, false); expect(c).toBeGreaterThan(10); expect(c).toBeLessThan(40);
+  // Reduced motion: hold still while the ball stays near the middle; cut only when it leaves the band.
+  expect(nextCamera(30, 33, 0.016, true)).toBe(30); expect(nextCamera(30, 31, 0.016, true)).toBe(30);
 });

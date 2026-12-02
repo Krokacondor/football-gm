@@ -69,10 +69,11 @@ export function stepWorld(w: World): void {
     // After the whistle everyone eases up; anyone past the sideline pulls up hard.
     for (const a of w.actors) { const m = Math.abs(a.y) > HALF_WIDTH ? out : k; a.vx *= m; a.vy *= m; integrate(a); }
     if (w.ball.holder) { w.ball.x = w.ball.holder.x + 0.35; w.ball.y = w.ball.holder.y + 0.2; }
+    else { w.ball.flight = undefined; w.ball.z = Math.max(0.1, w.ball.z - 4 * DT); }
     w.t += DT; return;
   }
   for (const a of w.actors) {
-    const carrying = a === w.carrier && (a.slot !== 'QB' || w.scramble || a.side === 'D');
+    const carrying = a === w.carrier && (a.slot !== 'QB' || w.scramble || a.side === 'D' || a.mem.wrap !== undefined);
     (carrying && w.carrierBrain ? w.carrierBrain : w.brains.get(a.id))?.(a, w);
   }
   for (const a of w.actors) integrate(a);

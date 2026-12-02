@@ -10,6 +10,12 @@ export function tackleChance(tackler: Actor, carrier: Actor, helpers: number, cl
   const evade = closing > 7 ? effective(carrier, 'power', ctx) : effective(carrier, 'elusiveness', ctx);
   return clamp(0.85 + 0.008 * (effective(tackler, 'tackling', ctx) - evade) + 0.14 * helpers + (sack ? 0.12 : 0) - (closing > 11 ? 0.1 : 0) - (engaged ? 0.25 : 0) + 0.1 * (hits - 1), 0.15, 0.97);
 }
+/** A loose ball goes to someone within 3 yd other than the carrier and the tackler wrapping him; either side can come up with it. */
+export function recoverFumble(w: World, carrier: Actor, tackler: Actor): Actor {
+  const near = w.actors.filter(a => a !== carrier && a !== tackler && Math.hypot(a.x - carrier.x, a.y - carrier.y) < 3);
+  if (near.length === 0) return w.rng.chance(0.5) ? tackler : carrier;
+  return w.rng.pick(near);
+}
 export const fumbleChance = (carrier: Actor, ctx: RatingCtx) => 0.012 * (1 + (60 - effective(carrier, 'ballSecurity', ctx)) / 40);
 
 const ballCarrier = (w: World): Actor | null => w.carrier ?? (w.ball.mode === 'held' && w.ball.holder?.slot === 'QB' && w.ball.holder.side === 'O' ? w.ball.holder : null);
@@ -39,7 +45,7 @@ export function attemptTackles(w: World): void {
       if (sack) { w.carrier = c; c.mem.since = w.t; c.mem.sacked = true; }
       w.events.push({ t: w.t, kind: sack ? 'sack' : 'tackle', actor: d.id });
       if (!sack && w.rng.chance(fumbleChance(c, ctx))) {
-        const rec = [...w.actors].sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y)).find(a => a !== c)!;
+        const rec = recoverFumble(w, c, d);
         w.log.add({ kind: 'fumble', actors: [c.id, rec.id], inputs: {}, ok: rec.side === 'O', outcome: rec.side === 'O' ? 'fumbles, recovered by the offense' : `fumbles, recovered by ${rec.slot}` });
         w.events.push({ t: w.t, kind: 'fumble', actor: rec.id });
         c.mem.fumbleLost = rec.side === 'D';

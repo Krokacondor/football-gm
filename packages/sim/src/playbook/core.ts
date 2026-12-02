@@ -30,7 +30,7 @@ export const CORE_LIBRARY: Library = {
       reads: ['H', 'Z', 'Y', 'RB'] },
     { id: 'verts-2x2', name: 'Four Verticals', formationId: 'gun-11-2x2', kind: 'pass', dropSteps: 0, protection: 'slide', tags: ['deep'],
       routes: { X: { route: 'go' }, H: { route: 'seam' }, Y: { route: 'seam' }, Z: { route: 'go' }, RB: { route: 'checkdown' } },
-      reads: ['H', 'Y', 'X', 'RB'] },
+      reads: ['H', 'Y', 'X', 'Z', 'RB'] },
     { id: 'mesh-2x2', name: 'Mesh', formationId: 'gun-11-2x2', kind: 'pass', dropSteps: 0, protection: 'slide', tags: ['quick'],
       routes: { H: { route: 'drag', depth: 2 }, Y: { route: 'drag', depth: 5 }, Z: { route: 'corner', depth: 10 }, X: { route: 'curl', depth: 10 }, RB: { route: 'angle' } },
       reads: ['Z', 'Y', 'H', 'RB'] },

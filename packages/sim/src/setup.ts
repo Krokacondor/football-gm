@@ -41,7 +41,8 @@ export function setupPlay(w: World): void {
       else if (play.routes?.[o.slot]) w.brains.set(o.id, routeRunner);
       else w.brains.set(o.id, passBlock);
     }
-    if (w.shared.routesSuppressed === undefined) { const keep = { ...(play.routes ?? {}) }; for (const b of blocks) delete keep[b.blocker]; w.play = { ...play, routes: keep }; }
+    const keep = { ...(play.routes ?? {}) }; for (const b of blocks) delete keep[b.blocker];
+    w.play = { ...play, routes: keep, reads: (play.reads ?? []).filter(r => keep[r]) };
     prepareRoutes(w);
   } else {
     const sign = (w.shared.flip ? -1 : 1) as 1 | -1, aimY = play.run!.aimY * sign;

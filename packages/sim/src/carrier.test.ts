@@ -49,7 +49,7 @@ test('power: the pulling guard reaches the hole before the back', () => {
     if (lgT < rbT) first++;
   }
   expect(first).toBeGreaterThanOrEqual(160);
-});
+}, 60000);
 test('run plays hand off, gain ground and end with a whistle', () => {
   const gains: number[] = [];
   for (let s = 1; s <= 60; s++) for (const id of ['iz-gun', 'oz-sb', 'power-i']) {

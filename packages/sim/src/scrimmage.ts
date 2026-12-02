@@ -4,7 +4,7 @@ import { callDefense, callOffense } from './calls.js';
 import { ENGINE_VERSION } from './constants.js';
 import { CORE_LIBRARY } from './playbook/core.js';
 import type { Library } from './playbook/schema.js';
-import { simulatePlay, type PlayResult } from './play.js';
+import { simulatePlay, type PlayOutcome, type PlayResult } from './play.js';
 import { encodePlay, HZ, type PlayRecord, type Recording, type TeamMeta } from './recording.js';
 
 export interface ScrimmageOptions { league: League; homeId: string; awayId: string; seed: number; drivesEach: number; gapSeconds?: number; library?: Library }
@@ -33,6 +33,9 @@ function describe(r: PlayResult, names: ReadonlyMap<string, string>, playName: s
     }
   }
 }
+
+/** Where the other team takes over after a turnover: the spot, or a touchback for an end-zone interception. */
+export function turnoverSpot(out: Pick<PlayOutcome, 'end' | 'spotX'>): number { return out.spotX >= 100 ? 20 : 100 - out.spotX; }
 
 export function simulateScrimmage(o: ScrimmageOptions): Recording {
   const lib = o.library ?? CORE_LIBRARY, gap = o.gapSeconds ?? 8, rng = createRng(o.seed);
@@ -75,7 +78,7 @@ export function simulateScrimmage(o: ScrimmageOptions): Recording {
       rec.offenseCall = { id: oc.play.id, name: oc.play.name }; rec.defenseCall = { id: dc.id, name: dc.name };
       const out = r.outcome;
       if (out.end === 'touchdown') { score[offense] += 7; ended = 'score'; }
-      else if (out.possessionChange) { ended = 'turnover'; nextSpot = 100 - out.spotX; }
+      else if (out.possessionChange) { ended = 'turnover'; nextSpot = turnoverSpot(out); }
       rec.scoreAfter = { ...score };
       push(rec);
       playsInDrive++;

@@ -5,22 +5,22 @@ import { playStats, type StatsSummary } from './stats.js';
 // too common with an 8-play library (measured: ~10.6–10.9 yards per attempt, ~5.5–6.1 per carry, Mesh's drag
 // gets ~78% of targets). Plan E calibrates against real ranges with the full library and must tighten these.
 
-let s: StatsSummary;
-test('collect 3000 plays', async () => { s = await playStats(3000, 1); expect(s.plays).toBe(3000); }, 600000);
+let s: StatsSummary, s2: StatsSummary;
+test('collect plays on two seeds', async () => { s = await playStats(3000, 1); s2 = await playStats(2000, 3); expect(s.plays).toBe(3000); }, 900000);
 test('rushing: 3.2–6.5 yards per carry, 20+ yard runs under 8%', () => {
-  expect(s.rush.ypc).toBeGreaterThan(3.2); expect(s.rush.ypc).toBeLessThan(6.5); expect(s.rush.long20Rate).toBeLessThan(0.08);
+  for (const x of [s, s2]) { expect(x.rush.ypc).toBeGreaterThan(3.2); expect(x.rush.ypc).toBeLessThan(6.5); } expect(s.rush.long20Rate).toBeLessThan(0.08);
 });
 test('passing: completion 52–75%, 5–12 yards per attempt', () => {
   expect(s.pass.compRate).toBeGreaterThan(0.52); expect(s.pass.compRate).toBeLessThan(0.75);
-  expect(s.pass.ypa).toBeGreaterThan(5); expect(s.pass.ypa).toBeLessThan(12);
+  for (const x of [s, s2]) { expect(x.pass.ypa).toBeGreaterThan(5); expect(x.pass.ypa).toBeLessThan(12); }
 });
 test('sacks 2.5–11% of dropbacks, interceptions ≤ 5% of attempts, throwaways ≤ 8%', () => {
-  expect(s.pass.sackRate).toBeGreaterThan(0.025); expect(s.pass.sackRate).toBeLessThan(0.11);
+  for (const x of [s, s2]) expect(x.pass.sackRate).toBeGreaterThan(0.025); expect(s.pass.sackRate).toBeLessThan(0.11);
   expect(s.pass.intRate).toBeLessThanOrEqual(0.05); expect(s.pass.throwawayRate).toBeLessThanOrEqual(0.08);
 });
 test('targets spread: no slot gets more than 80% of targets on a pass play with 4+ routes (no checkdown monopoly)', () => {
   for (const [play, shares] of Object.entries(s.targets)) for (const [slot, share] of Object.entries(shares)) expect(share, `${play} ${slot}`).toBeLessThanOrEqual(0.8);
-  expect(Math.max(...Object.values(s.targets['verts-2x2'] ?? {}).concat(0))).toBeLessThan(0.55);
+  for (const x of [s, s2]) expect(Math.max(...Object.values(x.targets['verts-2x2'] ?? {}).concat(0))).toBeLessThan(0.55);
 });
 test('touchdowns of 40+ yards are under 4% of plays; plays rarely hit the 12 s cap', () => {
   expect(s.long40TdRate).toBeLessThan(0.04); expect(s.timeoutRate).toBeLessThan(0.01);
