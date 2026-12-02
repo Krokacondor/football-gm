@@ -69,3 +69,12 @@ export const TRAITS: readonly Trait[] = [
 ];
 
 export const TRAITS_BY_ID: ReadonlyMap<string, Trait> = new Map(TRAITS.map(x => [x.id, x]));
+
+/** Pairs a player never holds together. */
+export const TRAIT_CONFLICTS: readonly [string, string][] = [
+  ['iron_man', 'fades_late'], ['cold_weather', 'cold_struggles'], ['road_warrior', 'road_jitters'], ['road_warrior', 'jumpy_on_the_road'],
+  ['fast_starter', 'slow_starter'], ['safe_hands', 'fumble_prone_after_contact'], ['windproof_leg', 'wind_struggles'],
+  ['big_leg', 'shaky_long_kicks'], ['clutch_kicker', 'late_game_nerves'], ['pocket_mover', 'hesitant_under_pressure'],
+  ['workhorse', 'fades_late'], ['sure_tackler', 'shy_tackler'], ['run_stuffer', 'overpursues'], ['mirror_blocker', 'heavy_feet'],
+  ['possession_receiver', 'drops_in_traffic'], ['two_minute_operator', 'late_game_nerves'], ['hot_weather', 'fades_late'],
+];
