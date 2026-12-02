@@ -1,0 +1,96 @@
+import { createRng } from '@fgm/core';
+import type { League, Team } from '@fgm/people';
+import { callDefense, callOffense } from './calls.js';
+import { ENGINE_VERSION } from './constants.js';
+import { CORE_LIBRARY } from './playbook/core.js';
+import type { Library } from './playbook/schema.js';
+import { simulatePlay, type PlayResult } from './play.js';
+import { encodePlay, HZ, type PlayRecord, type Recording, type TeamMeta } from './recording.js';
+
+export interface ScrimmageOptions { league: League; homeId: string; awayId: string; seed: number; drivesEach: number; gapSeconds?: number; library?: Library }
+
+const meta = (t: Team): TeamMeta => ({ id: t.id, city: t.city, nickname: t.nickname, abbreviation: t.abbreviation, colors: t.colors });
+const ordinal = (n: number) => ['1st', '2nd', '3rd', '4th'][n - 1] ?? `${n}th`;
+const spotText = (x: number) => (x === 50 ? 'midfield' : x < 50 ? `own ${x}` : `opponent ${100 - x}`);
+const HASH = 3.08;
+
+function describe(r: PlayResult, names: ReadonlyMap<string, string>, playName: string): string {
+  const n = (id?: string) => (id ? names.get(id) ?? id : 'someone'), o = r.outcome, y = o.yards;
+  const yd = (v: number) => `${Math.abs(v)} yard${Math.abs(v) === 1 ? '' : 's'}`;
+  const gain = y === 0 ? 'no gain' : y > 0 ? yd(y) : `a loss of ${yd(y)}`;
+  const tk = o.tackler ? ` (tackle by ${n(o.tackler)})` : '';
+  switch (o.end) {
+    case 'incomplete': return `${playName}: ${n(o.passer)} pass incomplete, intended for ${n(o.target)}.`;
+    case 'throwaway': return `${playName}: ${n(o.passer)} throws it away.`;
+    case 'interception': return `${playName}: ${n(o.passer)} pass intercepted by ${n(o.stats.int)}.`;
+    case 'sack': return `${playName}: ${n(o.ballCarrier)} sacked for ${gain}${tk}.`;
+    case 'touchdown': return o.stats.completion ? `${playName}: ${n(o.passer)} pass to ${n(o.ballCarrier)}, ${yd(y)} TOUCHDOWN.` : `${playName}: ${n(o.ballCarrier)} runs ${yd(y)} for a TOUCHDOWN.`;
+    case 'fumble': return `${playName}: ${n(o.ballCarrier)} fumbles; the defense recovers.`;
+    default: {
+      const ob = o.end === 'outOfBounds' ? ', out of bounds' : '';
+      return o.stats.completion ? `${playName}: ${n(o.passer)} pass complete to ${n(o.ballCarrier)} for ${gain}${ob}${tk}.` : `${playName}: ${n(o.ballCarrier)} runs for ${gain}${ob}${tk}.`;
+    }
+  }
+}
+
+export function simulateScrimmage(o: ScrimmageOptions): Recording {
+  const lib = o.library ?? CORE_LIBRARY, gap = o.gapSeconds ?? 8, rng = createRng(o.seed);
+  const team = (id: string) => o.league.teams.find(t => t.id === id)!;
+  const home = team(o.homeId), away = team(o.awayId);
+  const coach = (t: Team, role: 'OC' | 'DC') => o.league.coaches.find(c => c.id === t.coachIds[role])!.preferences;
+  const names = new Map([...home.players, ...away.players].map(p => [p.id, `${p.firstName} ${p.lastName}`]));
+  const fatigue = new Map<string, number>();
+  const plays: PlayRecord[] = [];
+  const score = { home: 0, away: 0 };
+  let offense = 'home' as 'home' | 'away', drive = 0, drivesStarted = 0, startT = 0;
+  let losX = 25, down = 1, distance = 10, losY = 0, playsInDrive = 0;
+  const newDrive = (side: 'home' | 'away', spot: number) => { offense = side; losX = spot; down = 1; distance = Math.min(10, 100 - spot); losY = 0; playsInDrive = 0; drive = drivesStarted++; for (const [k, v] of fatigue) fatigue.set(k, v * 0.6); };
+  const other = (s: 'home' | 'away') => (s === 'home' ? 'away' : 'home') as 'home' | 'away';
+  newDrive('home', 25);
+  const push = (p: PlayRecord) => { plays.push(p); startT += p.duration + gap; };
+  const abstractPunt = (why: string) => {
+    const land = losX + 40, recv = land >= 100 ? 20 : 100 - land;
+    const absLos = offense === 'home' ? losX : 100 - losX;
+    push({ index: plays.length, kind: 'abstractPunt', startT, duration: 3, t0: 0, offense, down, distance, losX: absLos, firstDownX: absLos, offenseCall: { id: 'punt', name: 'Punt' },
+      defenseCall: { id: 'return', name: 'Return' }, actors: [], hz: HZ, frames: [], events: [], checks: [], result: 'abstractPunt', yards: 0,
+      summary: `${ordinal(down)} & ${distance} at ${spotText(losX)}: ${why}. Abstract punt (stand-in until special teams): ball to the receiving team's ${recv}.`,
+      scoreBefore: { ...score }, scoreAfter: { ...score }, drive });
+    return recv;
+  };
+
+  while (drivesStarted <= o.drivesEach * 2 && plays.length < 400) {
+    const offTeam = offense === 'home' ? home : away, defTeam = offense === 'home' ? away : home;
+    let ended: 'score' | 'turnover' | 'punt' | null = null, nextSpot = 25;
+    if (down === 4 && !(distance <= 2 && losX > 45)) { nextSpot = abstractPunt('fourth down'); ended = 'punt'; }
+    else if (playsInDrive >= 20) { nextSpot = abstractPunt('drive limit'); ended = 'punt'; }
+    else {
+      const oc = callOffense(rng, coach(offTeam, 'OC'), down, distance, lib, losY), dc = callDefense(rng, coach(defTeam, 'DC'), down, distance, lib);
+      const r = simulatePlay({ offense: offTeam, defense: defTeam, play: oc.play, call: dc, flip: oc.flip, losX, losY, down: down as 1 | 2 | 3 | 4, distance,
+        fatigue, library: lib, seed: rng.int(1, 2 ** 31), tags: offense === 'away' ? ['road'] : [] });
+      for (const [id, g] of Object.entries(r.fatigueGain)) fatigue.set(id, Math.min(1, (fatigue.get(id) ?? 0) + g));
+      const before = { ...score };
+      const summary = `${ordinal(down)} & ${distance} at ${spotText(losX)}: ${describe(r, names, oc.play.name)}`;
+      const rec = encodePlay(r, { index: plays.length, startT, offense, losX, down, distance, scoreBefore: before, drive, summary, names, dir: offense === 'home' ? 1 : -1 });
+      rec.offenseCall = { id: oc.play.id, name: oc.play.name }; rec.defenseCall = { id: dc.id, name: dc.name };
+      const out = r.outcome;
+      if (out.end === 'touchdown') { score[offense] += 7; ended = 'score'; }
+      else if (out.possessionChange) { ended = 'turnover'; nextSpot = 100 - out.spotX; }
+      rec.scoreAfter = { ...score };
+      push(rec);
+      playsInDrive++;
+      if (!ended) {
+        const gain = out.spotX - losX; losX = out.spotX;
+        const endCarrier = r.frames.at(-1)!.pos, holderIdx = r.frames.at(-1)!.holder;
+        if (out.end !== 'incomplete' && out.end !== 'throwaway' && holderIdx >= 0) losY = Math.max(-HASH, Math.min(HASH, endCarrier[2 * holderIdx + 1]));
+        if (gain >= distance) { down = 1; distance = Math.min(10, 100 - losX); }
+        else if (down === 4) { ended = 'turnover'; nextSpot = 100 - losX; }
+        else { down++; distance -= gain; }
+      }
+    }
+    if (ended) {
+      if (drivesStarted >= o.drivesEach * 2) break;
+      newDrive(other(offense), ended === 'score' ? 25 : nextSpot);
+    }
+  }
+  return { format: 1, engineVersion: ENGINE_VERSION, seed: o.seed, league: { seed: o.league.seed, teamCount: o.league.teams.length }, home: meta(home), away: meta(away), plays };
+}

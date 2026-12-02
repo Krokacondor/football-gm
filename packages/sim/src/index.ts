@@ -16,3 +16,6 @@ export * from './setup.js';
 export * from './contact.js';
 export * from './brains/carrier.js';
 export * from './play.js';
+export * from './recording.js';
+export * from './calls.js';
+export * from './scrimmage.js';
