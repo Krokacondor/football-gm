@@ -64,3 +64,19 @@ test('contrast and distance helpers behave', () => {
   expect(colorDistance('#ff0000', '#ff0000')).toBe(0);
   expect(colorDistance('#ff0000', '#0000ff')).toBeGreaterThan(50);
 });
+
+test('starters play their own position whenever the roster has one', () => {
+  const slotPos: Record<string, string> = { QB: 'QB', RB: 'RB', FB: 'FB', WR1: 'WR', WR2: 'WR', WR3: 'WR', TE1: 'TE', TE2: 'TE', LT: 'OT', LG: 'OG', C: 'C', RG: 'OG', RT: 'OT',
+    CB1: 'CB', CB2: 'CB', NB: 'CB', FS: 'S', SS: 'S' };
+  const front34: Record<string, string> = { LE: 'IDL', NT: 'IDL', RE: 'IDL', LOLB: 'EDGE', LILB: 'LB', RILB: 'LB', ROLB: 'EDGE' };
+  const front43: Record<string, string> = { LE: 'EDGE', DT1: 'IDL', DT2: 'IDL', RE: 'EDGE', WLB: 'LB', MLB: 'LB', SLB: 'LB' };
+  for (let seed = 1; seed <= 60; seed++) for (const front of ['4-3', '3-4'] as const) {
+    const ps = buildRoster(createRng(seed), 't', front, prefs(seed, 'OC')), d = buildDepthChart(ps, front);
+    const map = { ...slotPos, ...(front === '3-4' ? front34 : front43) };
+    for (const [slot, ids] of Object.entries({ ...d.offense, ...d.defense })) {
+      const want = map[slot], have = ps.filter(p => p.position === want).length;
+      const needed = Object.values(map).filter(v => v === want).length;
+      if (have >= needed) expect(ps.find(p => p.id === ids[0])!.position, `${front} ${slot}`).toBe(want);
+    }
+  }
+});

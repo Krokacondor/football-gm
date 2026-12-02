@@ -61,3 +61,14 @@ test('no labels anywhere', () => {
   const json = JSON.stringify(generateCoachPool(createRng(3), ['a', 'b']));
   expect(json).not.toMatch(/archetype|label|"type"|tactician|teacher|motivator|guru/i);
 });
+
+test('all-rounders are rare', () => {
+  const r = createRng(12), cs = Array.from({ length: 3000 }, (_, i) => generateCoach(r, `c${i}`, null));
+  const strong = (c: ReturnType<typeof generateCoach>) => COACH_AREAS.filter(a => coachArea(c, a) >= 80).length;
+  expect(cs.filter(c => strong(c) > 3).length / cs.length).toBeLessThan(0.05);
+  expect(cs.filter(c => strong(c) >= 2).length / cs.length).toBeGreaterThan(0.2);
+});
+test.each([16, 32])('all-rounders stay rare after pool repair at %i teams', (n) => {
+  const pool = generateCoachPool(createRng(4), teamIds(n)), all = [...pool.employed, ...pool.unemployed];
+  expect(all.filter(c => COACH_AREAS.filter(a => coachArea(c, a) >= 80).length > 3).length / all.length).toBeLessThan(0.06);
+});

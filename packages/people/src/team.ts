@@ -58,10 +58,12 @@ const DEFENSE_SLOTS: Record<'4-3' | '3-4', [string, Position][]> = {
 };
 
 function ranked(players: Player[], pos: Position): Player[] {
-  let pool = players.filter(p => p.position === pos);
-  pool = [...pool, ...players.filter(p => p.position !== pos && p.secondary.includes(pos))];
-  if (pool.length === 0) pool = players;
-  return [...pool].sort((a, b) => overall(b.ratings, pos) - overall(a.ratings, pos) || a.id.localeCompare(b.id));
+  // Natural position first, then players listing it as a secondary, then everyone else.
+  const byRating = (xs: Player[]) => [...xs].sort((a, b) => overall(b.ratings, pos) - overall(a.ratings, pos) || a.id.localeCompare(b.id));
+  const natural = players.filter(p => p.position === pos);
+  const secondary = players.filter(p => p.position !== pos && p.secondary.includes(pos));
+  const rest = players.filter(p => p.position !== pos && !p.secondary.includes(pos));
+  return [...byRating(natural), ...byRating(secondary), ...(natural.length + secondary.length > 0 ? [] : byRating(rest))];
 }
 function fillUnit<S extends string>(players: Player[], slots: [S, Position][]): Record<S, string[]> {
   const used = new Set<string>();

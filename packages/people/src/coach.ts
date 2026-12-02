@@ -62,8 +62,10 @@ export function generateCoach(rng: Rng, id: string, role: CoachRole | null): Coa
   if (strengths.includes('offense')) { offense = strongValue(); if (!exception && !strengths.includes('defense')) defense = Math.min(defense, pulled(rng, offense)); }
   if (strengths.includes('defense')) { defense = strongValue(); if (!exception && !strengths.includes('offense')) offense = Math.min(offense, pulled(rng, defense)); }
   const development = { offense, defense } as Coach['development'];
-  for (const p of OFFENSE_DEV) development[p] = clampRating(offense + rng.normal(0, 10));
-  for (const p of DEFENSE_DEV) development[p] = clampRating(defense + rng.normal(0, 10));
+  // Positions follow their side loosely; a high side value alone rarely makes a position elite.
+  const positional = (side: number) => clampRating(rng.normal(52 + (side - 60) * 0.45, 9));
+  for (const p of OFFENSE_DEV) development[p] = positional(offense);
+  for (const p of DEFENSE_DEV) development[p] = positional(defense);
   development.ST = n();
   const passBase = role === 'DC' || role === 'ST' ? 0.42 : 0.45;
   const coach: Coach = {
