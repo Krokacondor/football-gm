@@ -24,15 +24,17 @@ test('invariants over 2000 plays: 11 per side, finite, on the field, speed limit
     const [p, d] = pairs[s % pairs.length], r = simulatePlay(base(p, d, s, s % 2 === 0, [-8, 0, 8][s % 3]));
     expect(r.actors.filter(a => a.side === 'O')).toHaveLength(11); expect(r.actors.filter(a => a.side === 'D')).toHaveLength(11);
     expect(r.deadAt).toBeLessThanOrEqual(MAX_PLAY_SECONDS);
+    const bad: string[] = [];
     for (let k = 1; k < r.frames.length; k++) {
       const f = r.frames[k], g = r.frames[k - 1], dt = f.t - g.t;
       for (let i = 0; i < 22; i++) {
-        expect(Number.isFinite(f.pos[2 * i]) && Number.isFinite(f.pos[2 * i + 1])).toBe(true);
+        if (!Number.isFinite(f.pos[2 * i]) || !Number.isFinite(f.pos[2 * i + 1])) bad.push(`non-finite ${r.actors[i].id}`);
         const v = Math.hypot(f.pos[2 * i] - g.pos[2 * i], f.pos[2 * i + 1] - g.pos[2 * i + 1]) / dt;
-        expect(v, `${p} ${d} seed ${s} actor ${r.actors[i].id}`).toBeLessThanOrEqual(r.actors[i].lim.vmax + 1.0);
-        expect(Math.abs(f.pos[2 * i + 1])).toBeLessThanOrEqual(HALF_WIDTH + 2.5);
+        if (v > r.actors[i].lim.vmax + 1.0) bad.push(`${r.actors[i].id} speed ${v.toFixed(2)} at ${f.t.toFixed(2)}`);
+        if (Math.abs(f.pos[2 * i + 1]) > HALF_WIDTH + 2.5) bad.push(`${r.actors[i].id} off the field`);
       }
     }
+    expect(bad, `${p} ${d} seed ${s}`).toEqual([]);
     expect(END).toContain(r.outcome.end);
     expect(r.outcome.spotX).toBeGreaterThanOrEqual(0); expect(r.outcome.spotX).toBeLessThanOrEqual(100);
   }
