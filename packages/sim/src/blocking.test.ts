@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { createRng } from '@fgm/core';
 import { passBlockOutcome, runBlockOutcome } from './brains/blocking.js';
 import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
-import { CORE_LIBRARY, resolveFront } from './playbook/core.js';
+import { CORE_LIBRARY, frontOf } from './playbook/core.js';
 import { protectionRules, rushersFor } from './rules/protection.js';
 import { runBlockRules } from './rules/runblock.js';
 import { actorWith } from './testkit.js';
@@ -11,7 +11,7 @@ const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 function setup(playId: string, callId: string, is34 = false, losY = 0) {
   const p = CORE_LIBRARY.offense.find(x => x.id === playId)!, d = CORE_LIBRARY.defense.find(x => x.id === callId)!;
   const f = CORE_LIBRARY.formations.find(x => x.id === p.formationId)!, off = alignOffense(f, losY), ranks = receiverRanks(off, losY);
-  const front = resolveFront(CORE_LIBRARY, d, is34), def = alignDefense(front, d, off, ranks, losY);
+  const front = frontOf(CORE_LIBRARY, d, is34), def = alignDefense(front, d, off, ranks, losY);
   return { p, d, off, def, front, ranks };
 }
 const OL = ['LT', 'LG', 'C', 'RG', 'RT'];

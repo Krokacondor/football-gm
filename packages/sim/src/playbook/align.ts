@@ -67,7 +67,7 @@ export function alignDefense(front: Front, call: DefenseCall, off: Alignment[], 
   const clampY = (y: number) => Math.max(-EDGE, Math.min(EDGE, y));
   const out: Alignment[] = [];
   for (const s of front.slots) {
-    if (s.role === 'DL' || s.role === 'EDGE' || s.role === 'LB') {
+    if (s.role === 'DL' || s.role === 'EDGE' || s.role === 'LB' || (s.role === 'S' && s.depth > 0)) {
       out.push({ slot: s.slot, x: Math.max(0.9, s.depth), y: clampY(techniqueY(s.technique, sideSign(s.side), off, losY)) });
     } else if (s.slot === 'CB1' || s.slot === 'CB2') {
       const rec = bySlot(s.slot === 'CB1' ? 'L1' : 'R1'), sign = s.slot === 'CB1' ? -1 : 1;
@@ -77,12 +77,17 @@ export function alignDefense(front: Front, call: DefenseCall, off: Alignment[], 
       const rec = bySlot(`${sKey}2`) ?? bySlot(`${wKey}2`);
       if (rec) out.push({ slot: s.slot, x: 5.5, y: clampY(rec.y - Math.sign(rec.y - losY) * 0.8) });
       else out.push({ slot: s.slot, x: 5, y: clampY((te ? te.y : losY + strong * 5) + strong * 2.5) });
+    } else if (s.role === 'DB') {
+      const rec = bySlot(`${sKey}3`) ?? bySlot(`${wKey}3`);
+      if (rec) out.push({ slot: s.slot, x: 6, y: clampY(rec.y - Math.sign(rec.y - losY) * 0.8) });
+      else out.push({ slot: s.slot, x: 9, y: clampY(losY) });
     } else {
       const fs = s.slot === 'FS';
       let x: number, y: number;
       if (call.shell === 'c2' || call.shell === 'c4') { x = 12.5; y = losY * 0.5 + (fs ? -strong : strong) * 9; }
       else if (call.shell === 'c0') { x = fs ? 8 : 7; y = losY + (fs ? -strong : strong) * 6; }
       else { x = fs ? 14 : 8.5; y = fs ? losY * 0.3 : (te && Math.sign(te.y - losY) === strong ? te.y + strong * 2.5 : losY + strong * 7); }
+      if (front.group === 'goalLine') x = Math.min(x, 5);
       out.push({ slot: s.slot, x, y: clampY(y) });
     }
   }

@@ -23,7 +23,7 @@ export function rushersFor(call: DefenseCall, front: Front, def: Alignment[], lo
   const lbs = role('LB').map(s => s.slot).sort((a, b) => Math.abs(at(a).y - losY) - Math.abs(at(b).y - losY));
   for (const token of call.blitzers) {
     if (out.length >= call.rush) break;
-    const pick = token === 'LB' ? lbs.find(s => !out.includes(s)) : token === 'NB' ? role('NB')[0]?.slot : 'SS';
+    const pick = token === 'LB' ? lbs.find(s => !out.includes(s)) : token === 'NB' ? role('NB')[0]?.slot : front.slots.some(x => x.slot === 'SS') ? 'SS' : undefined;
     if (pick && !out.includes(pick)) out.push(pick);
   }
   for (const s of [...lbs, ...edges]) { if (out.length >= call.rush) break; if (!out.includes(s)) out.push(s); }

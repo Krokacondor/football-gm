@@ -4,7 +4,7 @@ import { manCover, prepareCoverage, zoneCover } from './brains/coverage.js';
 import { prepareRoutes, routeBreakOutcome, routeRunner } from './brains/routes.js';
 import { runFor, stepWorld } from './engine.js';
 import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
-import { CORE_LIBRARY, resolveFront } from './playbook/core.js';
+import { CORE_LIBRARY, frontOf } from './playbook/core.js';
 import { assignCoverage, LANDMARKS } from './rules/coverage.js';
 import { rushersFor } from './rules/protection.js';
 import { actorWith, alignedWorld } from './testkit.js';
@@ -14,7 +14,7 @@ const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.len
 function plan(playId: string, callId: string, is34: boolean, losY = 0) {
   const p = CORE_LIBRARY.offense.find(x => x.id === playId)!, d = CORE_LIBRARY.defense.find(x => x.id === callId)!;
   const f = CORE_LIBRARY.formations.find(x => x.id === p.formationId)!, off = alignOffense(f, losY), ranks = receiverRanks(off, losY);
-  const front = resolveFront(CORE_LIBRARY, d, is34), def = alignDefense(front, d, off, ranks, losY);
+  const front = frontOf(CORE_LIBRARY, d, is34), def = alignDefense(front, d, off, ranks, losY);
   return { d, front, def, off, ranks, cov: assignCoverage(d, front, def, off, ranks, losY) };
 }
 const ELIG = ['X', 'Z', 'H', 'H2', 'Y', 'Y2', 'RB', 'FB'];

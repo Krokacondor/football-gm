@@ -5,7 +5,7 @@ import { CheckLog, type Check } from './checks.js';
 import { DT, MAX_PLAY_SECONDS } from './constants.js';
 import { stepWorld, type World } from './engine.js';
 import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
-import { resolveFront } from './playbook/core.js';
+import { frontOf } from './playbook/core.js';
 import { mirrorFormation, type DefenseCall, type Library, type OffensePlay } from './playbook/schema.js';
 import { effective } from './ratings.js';
 import { setupPlay } from './setup.js';
@@ -50,8 +50,8 @@ export function buildWorld(i: PlayInput): World {
   const formation = i.flip ? mirrorFormation(formation0) : formation0;
   const off = alignOffense(formation, i.losY), ranks = receiverRanks(off, i.losY);
   const is34 = 'NT' in i.defense.depth.defense;
-  const front = resolveFront(i.library, i.call, is34), def = alignDefense(front, i.call, off, ranks, i.losY);
-  const oLine = offenseLineup(i.offense, formation.personnel, i.fatigue), dLine = defenseLineup(i.defense, i.call.front, i.fatigue);
+  const front = frontOf(i.library, i.call, is34), def = alignDefense(front, i.call, off, ranks, i.losY);
+  const oLine = offenseLineup(i.offense, formation.personnel, i.fatigue), dLine = defenseLineup(i.defense, front, i.fatigue);
   const actors = [
     ...off.map(a => makeActor(oLine.get(a.slot)!, 'O', a.slot, a.x, a.y, i.fatigue.get(oLine.get(a.slot)!.id) ?? 0)),
     ...def.map(a => makeActor(dLine.get(a.slot)!, 'D', a.slot, a.x, a.y, i.fatigue.get(dLine.get(a.slot)!.id) ?? 0)),

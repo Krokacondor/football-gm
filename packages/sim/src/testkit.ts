@@ -1,5 +1,5 @@
 import { createRng, RATING_KEYS, ROSTER_MINIMUMS, type Position, type Ratings } from '@fgm/core';
-import { generatePlayer, overall, type Player, type Team } from '@fgm/people';
+import { generateLeague, generatePlayer, overall, type League, type Player, type Team } from '@fgm/people';
 import { makeActor, type Actor, type Side } from './actors.js';
 
 /** Test helper: a player with every rating at `base` plus overrides. */
@@ -19,7 +19,7 @@ export function actorWith(over: Partial<Ratings>, traits: string[] = [], o: { fa
 import type { Brain, World } from './engine.js';
 import { miniWorld } from './engine.js';
 import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
-import { CORE_LIBRARY, resolveFront } from './playbook/core.js';
+import { CORE_LIBRARY, frontOf } from './playbook/core.js';
 
 /** A full 22-man world at alignment with equal ratings, for behaviour tests. Brains are chosen by the caller. */
 export function alignedWorld(playId: string, callId: string, o: { seed?: number; is34?: boolean; losY?: number; rating?: number;
@@ -27,10 +27,10 @@ export function alignedWorld(playId: string, callId: string, o: { seed?: number;
   const lib = CORE_LIBRARY, losY = o.losY ?? 0;
   const play = lib.offense.find(p => p.id === playId)!, call = lib.defense.find(d => d.id === callId)!;
   const f = lib.formations.find(x => x.id === play.formationId)!, off = alignOffense(f, losY), ranks = receiverRanks(off, losY);
-  const front = resolveFront(lib, call, o.is34 ?? false), def = alignDefense(front, call, off, ranks, losY);
+  const front = frontOf(lib, call, o.is34 ?? false), def = alignDefense(front, call, off, ranks, losY);
   const posOf = (slot: string, side: Side): Position => side === 'O'
     ? ({ QB: 'QB', RB: 'RB', FB: 'FB', X: 'WR', Z: 'WR', H: 'WR', H2: 'WR', H3: 'WR', Y: 'TE', Y2: 'TE', Y3: 'TE', LT: 'OT', RT: 'OT', LG: 'OG', RG: 'OG', C: 'C' } as Record<string, Position>)[slot]
-    : (front.slots.find(s => s.slot === slot)!.role === 'DL' ? 'IDL' : ({ EDGE: 'EDGE', LB: 'LB', CB: 'CB', NB: 'CB', S: 'S' } as Record<string, Position>)[front.slots.find(s => s.slot === slot)!.role]);
+    : (front.slots.find(s => s.slot === slot)!.role === 'DL' ? 'IDL' : ({ EDGE: 'EDGE', LB: 'LB', CB: 'CB', NB: 'CB', DB: 'CB', S: 'S' } as Record<string, Position>)[front.slots.find(s => s.slot === slot)!.role]);
   const gen = createRng((o.seed ?? 1) * 7717 + 13);
   const actors = [...off.map(a => ({ a, side: 'O' as Side })), ...def.map(a => ({ a, side: 'D' as Side }))].map(({ a, side }) => {
     // Realistic position profiles by default (talent 0.4 = typical starter); a fixed `rating` makes everyone identical.
@@ -53,3 +53,26 @@ export function trimToMinimums(team: Team): Player[] {
   }
   return out;
 }
+
+import { simulatePlay, type PlayResult } from './play.js';
+import { FRONTS } from './playbook/library/fronts.js';
+import type { Library } from './playbook/schema.js';
+
+let league7: League | undefined;
+/** Test helper: one play from league seed 7, team 0 on offense against team 1. */
+export function runOn(lib: Library, playId: string, callId: string, seed: number,
+  o: { losX?: number; losY?: number; down?: 1 | 2 | 3 | 4; distance?: number; flip?: boolean; tweak?: (t: Team) => Team } = {}): PlayResult {
+  league7 ??= generateLeague(7, 16);
+  const tw = o.tweak ?? ((t: Team) => t);
+  const play = lib.offense.find(p => p.id === playId), call = lib.defense.find(d => d.id === callId);
+  if (!play || !call) throw new Error(`runOn: unknown play ${playId} or call ${callId}`);
+  return simulatePlay({ offense: tw(league7.teams[0]), defense: tw(league7.teams[1]), play, call, flip: o.flip ?? false, losX: o.losX ?? 30, losY: o.losY ?? 0,
+    down: o.down ?? 1, distance: o.distance ?? 10, fatigue: new Map(), library: lib, seed });
+}
+/** Test helper: the library with one call moved to another front (all FRONTS made available). */
+export function withFront(lib: Library, callId: string, frontId: string): Library {
+  const have = new Set(lib.fronts.map(f => f.id));
+  return { ...lib, fronts: [...lib.fronts, ...FRONTS.filter(f => !have.has(f.id))], defense: lib.defense.map(d => (d.id === callId ? { ...d, frontId } : d)) };
+}
+/** Test helper: the defensive slot names on the field in a play. */
+export const defSlots = (r: PlayResult): string[] => r.actors.filter(a => a.side === 'D').map(a => a.slot);

@@ -46,17 +46,16 @@ export function assignCoverage(call: DefenseCall, front: Front, def: Alignment[]
     return out;
   }
 
-  const fs = def.find(a => a.slot === 'FS')!, ss = def.find(a => a.slot === 'SS')!;
+  const fs = def.find(a => a.slot === 'FS')!, ss = def.find(a => a.slot === 'SS');
   if (call.shell === 'c3') {
     out.CB1 = { kind: 'zone', landmark: 'deepL' }; out.CB2 = { kind: 'zone', landmark: 'deepR' }; out.FS = { kind: 'zone', landmark: 'deepM' };
   } else if (call.shell === 'c2') {
     out.CB1 = { kind: 'zone', landmark: 'flatL' }; out.CB2 = { kind: 'zone', landmark: 'flatR' };
-    out.FS = { kind: 'zone', landmark: bySide('deepHalfL', 'deepHalfR', fs.y) }; out.SS = { kind: 'zone', landmark: bySide('deepHalfL', 'deepHalfR', fs.y) === 'deepHalfL' ? 'deepHalfR' : 'deepHalfL' };
+    out.FS = { kind: 'zone', landmark: bySide('deepHalfL', 'deepHalfR', fs.y) }; if (ss) out.SS = { kind: 'zone', landmark: bySide('deepHalfL', 'deepHalfR', fs.y) === 'deepHalfL' ? 'deepHalfR' : 'deepHalfL' };
   } else {
     out.CB1 = { kind: 'zone', landmark: 'quarterL1' }; out.CB2 = { kind: 'zone', landmark: 'quarterR1' };
-    out.FS = { kind: 'zone', landmark: bySide('quarterL2', 'quarterR2', fs.y) }; out.SS = { kind: 'zone', landmark: bySide('quarterL2', 'quarterR2', fs.y) === 'quarterL2' ? 'quarterR2' : 'quarterL2' };
+    out.FS = { kind: 'zone', landmark: bySide('quarterL2', 'quarterR2', fs.y) }; if (ss) out.SS = { kind: 'zone', landmark: bySide('quarterL2', 'quarterR2', fs.y) === 'quarterL2' ? 'quarterR2' : 'quarterL2' };
   }
-  void ss;
   const under = free().sort((a, b) => a.y - b.y);
   const patterns: Record<number, Landmark[]> = {
     1: ['hookM'], 2: ['hookL', 'hookR'], 3: call.shell === 'c3' ? ['curlL', 'hookM', 'curlR'] : ['curlL', 'hookM', 'curlR'],

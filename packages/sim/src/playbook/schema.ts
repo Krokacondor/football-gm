@@ -34,10 +34,10 @@ export interface OffensePlay {
   dropSteps: 0 | 3 | 5;
   tags: ('shortYardage' | 'quick' | 'deep')[];
 }
-export type FrontRole = 'DL' | 'EDGE' | 'LB' | 'CB' | 'NB' | 'S';
+export type FrontRole = 'DL' | 'EDGE' | 'LB' | 'CB' | 'NB' | 'DB' | 'S';
 export type FrontSide = 'left' | 'right' | 'strong' | 'weak' | 'middle';
 export interface Front {
-  id: string; name: string; family: '4-3' | '3-4' | 'nickel';
+  id: string; name: string; group: 'base' | 'nickel' | 'dime' | 'goalLine'; scheme: '4-3' | '3-4' | 'any';
   /** technique: standard DL numbering (0 head-up C … 9 outside TE); used for DL/EDGE/LB. DBs align by rule. */
   slots: { slot: string; role: FrontRole; technique: number; depth: number; side: FrontSide }[];
 }
@@ -45,8 +45,8 @@ export type Shell = 'c0' | 'c1' | 'c2' | 'c3' | 'c4';
 export type BlitzToken = 'LB' | 'NB' | 'SS';
 export interface DefenseCall {
   id: string; name: string;
-  /** Resolved per team: base → the team's own front; nickel → that front's nickel version. */
-  front: 'base' | 'nickel';
+  /** The front this call is played from (an id in Library.fronts). */
+  frontId: string;
   shell: Shell; rush: 4 | 5 | 6;
   /** Extra rushers beyond the line, in priority order. */
   blitzers: BlitzToken[];
@@ -91,10 +91,11 @@ export function validateLibrary(lib: Library): string[] {
   }
   for (const fr of lib.fronts) {
     if (fr.slots.length !== 11) errs.push(`front ${fr.id}: needs 11 slots`);
-    for (const s of ['CB1', 'CB2', 'FS', 'SS']) if (!fr.slots.some(x => x.slot === s)) errs.push(`front ${fr.id}: missing ${s}`);
+    if (new Set(fr.slots.map(s => s.slot)).size !== fr.slots.length) errs.push(`front ${fr.id}: duplicate slots`);
+    for (const s of fr.group === 'goalLine' ? ['CB1', 'CB2', 'FS'] : ['CB1', 'CB2', 'FS', 'SS']) if (!fr.slots.some(x => x.slot === s)) errs.push(`front ${fr.id}: missing ${s}`);
   }
   for (const d of lib.defense) {
-    if (d.front !== 'base' && d.front !== 'nickel') errs.push(`call ${d.id}: front must be base or nickel`);
+    if (!lib.fronts.some(f => f.id === d.frontId)) errs.push(`call ${d.id}: unknown front ${d.frontId}`);
     for (const b of d.blitzers) if (!['LB', 'NB', 'SS'].includes(b)) errs.push(`call ${d.id}: unknown rusher token ${b}`);
     if (d.rush < 4 || d.rush > 6) errs.push(`call ${d.id}: rusher count ${d.rush} out of range`);
   }

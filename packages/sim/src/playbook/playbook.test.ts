@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { alignDefense, alignOffense, receiverRanks, strongSide } from './align.js';
-import { CORE_LIBRARY, resolveFront } from './core.js';
+import { CORE_LIBRARY, frontOf } from './core.js';
 import { routePath } from './routes.js';
 import { mirrorFormation, validateLibrary } from './schema.js';
 
@@ -59,7 +59,7 @@ test('receiver ranks and strong side', () => {
 test('every offense × defense × team-front pairing aligns 11 defenders legally', () => {
   for (const p of CORE_LIBRARY.offense) for (const d of CORE_LIBRARY.defense) for (const is34 of [false, true]) for (const losY of [-8, 0, 8]) {
     const f = CORE_LIBRARY.formations.find(x => x.id === p.formationId)!, off = alignOffense(f, losY), ranks = receiverRanks(off, losY);
-    const front = resolveFront(CORE_LIBRARY, d, is34), def = alignDefense(front, d, off, ranks, losY);
+    const front = frontOf(CORE_LIBRARY, d, is34), def = alignDefense(front, d, off, ranks, losY);
     expect(def).toHaveLength(11); expect(new Set(def.map(a => a.slot)).size).toBe(11);
     expect(def.every(a => a.x >= 0.6)).toBe(true);
     for (const a of [...off, ...def]) expect(Math.abs(a.y), `${p.id} ${d.id} ${a.slot}`).toBeLessThanOrEqual(26.2);
