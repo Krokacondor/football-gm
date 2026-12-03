@@ -3,7 +3,7 @@ import { createRng } from '@fgm/core';
 import { generateLeague, type Team } from '@fgm/people';
 import { LIBRARY } from '../playbook/library/index.js';
 import { frac, range, runOn, sims } from '../testkit.js';
-import { chooseAcceptance, enforce, type Flag, type Foul } from './penalties.js';
+import { chooseAcceptance, deadBallFoul, enforce, kickFoulSpot, type Flag, type Foul } from './penalties.js';
 import type { DownOutcome } from './score.js';
 import { newGame, type GameState } from './state.js';
 
@@ -52,4 +52,24 @@ test('a coach never declines a foul whose acceptance is better in every way (spe
   // ...and the defense, offended by a hold on a long gain, never lets the gain stand.
   const hold = enforce(scrimmageAt(40, 1, 10), gain(20), [flag('holdingO', 'O')]);
   expect(range(300).filter(s => chooseAcceptance(careless, 'away', hold, createRng(s)) === 'decline').length).toBe(0);
+});
+test('a false start after the two-minute warning with the clock running: a 10-second runoff the defense takes, or the offense spends a timeout (NFL 4-7-1); on an untimed down the down is still played', () => {
+  const late = (margin: number, timeouts: number) => ({ ...scrimmageAt(60, 2, 7), quarter: 4 as const, clock: 60, running: true, score: { home: 20 + margin, away: 20 }, timeouts: { home: timeouts, away: 3 } });
+  const fs = flag('falseStart', 'O');
+  expect(deadBallFoul(late(-3, 2), fs)).toMatchObject({ runoff: 0, timeoutUsed: true, state: { spot: 55, timeouts: { home: 1 } } });
+  expect(deadBallFoul(late(-3, 0), fs)).toMatchObject({ runoff: 10, timeoutUsed: false, state: { spot: 55, running: true } });
+  expect(deadBallFoul(late(7, 2), fs)).toMatchObject({ runoff: 0, timeoutUsed: false, state: { spot: 55, running: false } });
+  expect(deadBallFoul({ ...late(-3, 0), quarter: 3 }, fs).runoff).toBe(0);
+  expect(deadBallFoul({ ...late(-3, 0), clock: 0, running: false }, fs).state).toMatchObject({ spot: 55, untimedDown: true });
+});
+test("fouls on a kick return: the receivers' block in the back from the foul or the end of the run, whichever is worse; the kickers' face mask added to the end of the run; both: re-kick", () => {
+  // Flag spots are in the kickers' yard lines (the kickers' 70 is the receivers' 30); results in the receivers' yard lines.
+  expect(kickFoulSpot(40, [flag('blockInBack', 'D', 70)])).toBe(20);
+  expect(kickFoulSpot(35, [flag('blockInBack', 'D', 50)])).toBe(25);
+  expect(kickFoulSpot(30, [flag('blockInBack', 'D', 92)])).toBe(4);
+  expect(kickFoulSpot(100, [flag('blockInBack', 'D', 40)])).toBe(50);   // a return touchdown comes back
+  expect(kickFoulSpot(20, [flag('blockInBack', 'D', 102)])).toBe('safety');
+  expect(kickFoulSpot(30, [flag('faceMask', 'O', 70)])).toBe(45);
+  expect(kickFoulSpot(90, [flag('faceMask', 'O', 10)])).toBe(95);
+  expect(kickFoulSpot(30, [flag('faceMask', 'O', 70), flag('blockInBack', 'D', 60)])).toBe('replay');
 });

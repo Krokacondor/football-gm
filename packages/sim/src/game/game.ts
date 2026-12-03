@@ -12,12 +12,12 @@ import { encodePlay, HZ, type PlayPhase, type PlayRecord, type Recording, type T
 import { describe, weekOnePlans } from '../scrimmage.js';
 import { ST_LIBRARY, type SpecialPlay } from '../special/library.js';
 import { simulateSpecial, type SpecialResult } from '../special/play.js';
-import { fourthDown, garbageTime, intentionalSafety, kickoffChoice, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput, type Tempo } from './decide.js';
+import { fourthDown, garbageTime, intentionalSafety, kickoffChoice, lastSecondFieldGoal, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput, type Tempo } from './decide.js';
 import { isNeutral, leanShift, type Lean } from './lean.js';
 import { gapSeconds, type GapKind } from './pace.js';
-import { chooseAcceptance, enforce, PENALTIES, preSnapFouls, type Flag } from './penalties.js';
+import { chooseAcceptance, deadBallFoul, enforce, kickFoulSpot, PENALTIES, preSnapFouls, type Flag } from './penalties.js';
 import { RULES } from './rules.js';
-import { applyScrimmage, applyTry, endOfPlay, otCheck, returnTouchdown, safetyScored, startPossession, twoPointSituation, type DownOutcome } from './score.js';
+import { applyScrimmage, applyTry, blockedKickKept, endOfPlay, kickingTeamRecovers, otCheck, returnTouchdown, safetyScored, startPossession, twoPointSituation, type DownFouls, type DownOutcome } from './score.js';
 import { callTimeout, newGame, nextPeriod, other, runoff, stopReason, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
 
@@ -68,9 +68,11 @@ export function simulateGame(o: GameOptions): GameRecord {
   const lastTempo: Partial<Record<Side, Tempo>> = {};
   let s = newGame({ playoff: o.playoff, openingKick: rng.chance(0.5) ? 'home' : 'away' });
   let drive = 0, losY = 0, lastPossession: Side | null = null;
+  // Which way home attacks: chosen at the toss (no wind, so either way), reversed after the 1st and 3rd periods (spec §9, NFL 4-2-3).
+  let homeDir: 1 | -1 = rng.chance(0.5) ? 1 : -1, period = 0;
 
-  const dir = (side: Side): 1 | -1 => (side === 'home' ? 1 : -1);
-  const absX = (side: Side, spot: number) => (side === 'home' ? spot : 100 - spot);
+  const dir = (side: Side): 1 | -1 => (side === 'home' ? homeDir : (-homeDir as 1 | -1));
+  const absX = (side: Side, spot: number) => (dir(side) > 0 ? spot : 100 - spot);
   const decide = (side: Side, extra: Partial<DecideInput> = {}): DecideInput => ({ s, hc: coach(side, 'HC'), rng, side, kicker: K[side], offenseRating: OR[side], ...extra });
   const note = (side: Side, kind: string, text: string) => decisions.push({ t: 0, at: plays.length, side, kind, note: text });
   const teamName = (side: Side) => T[side].nickname;
@@ -80,7 +82,7 @@ export function simulateGame(o: GameOptions): GameRecord {
   /** Push a record with the game fields; its gap is settled when the next snap is known. */
   const push = (rec: PlayRecord, x: { phase: PlayPhase; before: GameState; flags?: GamePlayRecord['flags']; gap: GapKind; score?: PlayRecord['score'] }) => {
     const g: GamePlayRecord = { ...rec, index: plays.length, quarter: x.before.quarter, clockBefore: x.before.clock, clockAfter: s.clock, timeouts: { ...s.timeouts }, phase: x.phase,
-      flags: x.flags ?? [], scoreBefore: { ...x.before.score }, scoreAfter: { ...s.score }, drive, gap: { kind: x.gap, seconds: gapSeconds(x.gap, 0) }, score: x.score };
+      flags: x.flags ?? [], scoreBefore: { ...x.before.score }, scoreAfter: { ...s.score }, drive, gap: { kind: x.gap, seconds: gapSeconds(x.gap, 0) }, score: x.score, attack: rec.attack ?? dir(rec.offense) };
     plays.push(g);
   };
   const marker = (kind: GapKind, summary: string) => {
@@ -99,8 +101,12 @@ export function simulateGame(o: GameOptions): GameRecord {
   const tick = (seconds: number) => afterClock(clockRun(seconds));
   const endPeriodIfDue = () => {
     if (s.clock > 0 || s.phase === 'try' || s.untimedDown || s.phase === 'end') return;
-    const q = s.quarter;
-    s = nextPeriod(s);
+    const q = s.quarter, tied = s.score.home === s.score.away;
+    // Overtime opens with its own coin toss (NFL 16-1-2): the visitors call it, the winner receives.
+    const otReceiver: Side | undefined = q === 4 && tied ? (rng.chance(0.5) ? 'home' : 'away') : undefined;
+    s = nextPeriod(s, { otReceiver });
+    if (otReceiver) note(otReceiver, 'coinToss', `${teamName(otReceiver)} win the overtime coin toss and will receive.`);
+    if (s.phase !== 'end') { period++; homeDir = period % 2 === 1 ? (-homeDir as 1 | -1) : rng.chance(0.5) ? 1 : -1; }
     marker(s.phase === 'end' ? 'quarter' : q === 2 ? 'half' : 'quarter', s.phase === 'end' ? 'Final.' : q === 2 ? 'Halftime.' : q === 4 ? 'End of regulation: overtime.' : `End of the ${ordinal(q)} quarter.`);
   };
   const encode = (r: PlayResult, side: Side, losX: number, summary: string): PlayRecord =>
@@ -119,6 +125,28 @@ export function simulateGame(o: GameOptions): GameRecord {
     const r = simulateSpecial({ kicking: T[kicking], receiving: T[receiving], play, ret: rp, losX: s.spot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue });
     addFatigue(r);
     special(r, kicking, receiving, play, rp, before, 'kickoff', free ? 'Free kick' : 'Kickoff');
+  };
+
+  /**
+   * Fouls on a kick the receivers ended up with (a return, fair catch, touchback or return touchdown): enforced by kickFoulSpot when the
+   * offended coach accepts; fouls by both teams replay the kick. Updates `s`; returns the record's flags and the summary's note.
+   * Fouls on a kick the kicking team kept are recorded but not enforced (rare: a face mask on a kicker who recovered his own kick).
+   */
+  const kickFlags = (r: SpecialResult, kicking: Side, receiving: Side, before: GameState, endRecv: number | null) => {
+    const side = (f: Flag): Side => (f.side === 'O' ? kicking : receiving);
+    if (!r.flags.length) return { flags: [] as GamePlayRecord['flags'], note: '', accepted: false, kf: null as ReturnType<typeof kickFoulSpot> | null };
+    if (endRecv === null) return { flags: r.flags.map(f => ({ foul: f.foul, side: side(f), player: f.player, accepted: false })), note: ` Flag: ${r.flags.map(f => f.foul).join(', ')} (no effect).`, accepted: false, kf: null };
+    const kf = kickFoulSpot(endRecv, r.flags);
+    let accepted = true;
+    if (kf === 'replay') s = { ...before };
+    else {
+      const offended = r.flags.some(f => f.side === 'D') ? kicking : receiving;
+      const accept = kf === 'safety' ? safetyScored(before, kicking) : startPossession(before, receiving, kf);
+      accepted = chooseAcceptance(coach(offended, 'HC'), offended, { accept, decline: s }, rng) === 'accept';
+      if (accepted) { s = accept; const by = other(offended); box[by].penalties++; }
+    }
+    const what = kf === 'replay' ? 'offsetting, kick again' : accepted ? 'accepted' : 'declined';
+    return { flags: r.flags.map(f => ({ foul: f.foul, side: side(f), player: f.player, accepted })), note: ` Flag: ${r.flags.map(f => f.foul).join(', ')} (${what}).`, accepted, kf };
   };
 
   /** Resolve a kickoff or punt result into the game state and a record. */
@@ -141,16 +169,24 @@ export function simulateGame(o: GameOptions): GameRecord {
     } else {
       // The kicking team kept it: a recovered onside kick or muff (a first down), or a blocked punt it fell on (turnover on downs).
       const spot = Math.max(1, Math.min(99, out.spotX));
-      if (phase === 'punt' && k.blocked) { s = startPossession(s, receiving, 100 - spot); text = `${label}: blocked! Recovered behind the line; ${teamName(receiving)} take over.`; }
-      else { s = startPossession(s, kicking, spot); gap = 'change'; text = `${label}: recovered by the kicking team!`; }
+      if (phase === 'punt' && k.blocked) { s = blockedKickKept(before, spot); text = `${label}: blocked! Recovered behind the line; ${s.possession === kicking ? `${teamName(kicking)} keep it` : `${teamName(receiving)} take over`}.`; }
+      else { s = kickingTeamRecovers(s, kicking, spot, phase === 'kickoff'); gap = 'change'; text = `${label}: recovered by the kicking team!`; }
     }
+    const kept = out.safety || (!out.possessionChange && out.scoredBy !== 'defense');
+    const kfl = kickFlags(r, kicking, receiving, before, kept ? null : out.scoredBy === 'defense' ? 100 : out.returnSpot ?? 25);
+    if (kfl.accepted || kfl.kf === 'replay') {
+      score = kfl.kf === 'safety' ? { side: kicking, kind: 'safety' } : undefined;
+      gap = kfl.kf === 'safety' ? 'score' : kfl.kf === 'replay' ? 'huddle' : 'change';
+      if (kfl.kf !== 'replay' && kfl.kf !== 'safety') text = `${label}: returned, then the flag: ${teamName(receiving)} ball at their own ${s.spot}.`;
+    }
+    text += kfl.note;
     const rec = encode(r, kicking, losX, text);
     rec.kind = 'special'; rec.offenseCall = { id: play.id, name: play.name };
     rec.defenseCall = { id: retPlay.id, name: retPlay.name };
     // The kick clock runs from the kick (a touchback takes none); the clock is stopped for the next snap.
     const ev = clockRun(k.touchback ? 0 : Math.max(0, Math.round(r.deadAt - (phase === 'kickoff' ? k.hang : 0))));
     s = { ...s, running: false };
-    push(rec, { phase, before, gap, score });
+    push(rec, { phase, before, gap, score, flags: kfl.flags });
     afterClock(ev);
   };
 
@@ -198,11 +234,19 @@ export function simulateGame(o: GameOptions): GameRecord {
       s = returnTouchdown(s, opp, false);
       score = { side: opp, kind: 'touchdown' }; gap = 'score'; text = `${yards}-yard field goal is BLOCKED and returned for a TOUCHDOWN.`;
     } else if (out.possessionChange) { s = startPossession(s, opp, out.returnSpot ?? 20); text = `${yards}-yard field goal ${r.kick.blocked ? 'is BLOCKED' : 'is no good'}.`; }
-    else { s = startPossession(s, opp, 100 - Math.max(1, Math.min(99, out.spotX))); text = `${yards}-yard field goal is BLOCKED; recovered behind the line.`; }
+    else { s = blockedKickKept(before, out.spotX); text = `${yards}-yard field goal is BLOCKED; recovered behind the line${s.possession === side ? `: ${teamName(side)} keep it` : ''}.`; }
+    const returned = !r.kick.good && (out.scoredBy === 'defense' || out.possessionChange);
+    const kfl = kickFlags(r, side, opp, before, returned ? (out.scoredBy === 'defense' ? 100 : out.returnSpot ?? 20) : null);
+    if (kfl.accepted || kfl.kf === 'replay') {
+      score = kfl.kf === 'safety' ? { side, kind: 'safety' } : undefined;
+      gap = kfl.kf === 'safety' ? 'score' : kfl.kf === 'replay' ? 'huddle' : 'change';
+      if (kfl.kf !== 'replay' && kfl.kf !== 'safety') text = `${yards}-yard field goal ${r.kick.blocked ? 'is BLOCKED' : 'is no good'}; returned, then the flag: ${teamName(opp)} ball at their own ${s.spot}.`;
+    }
+    text += kfl.note;
     const rec = encode(r, side, losX, text);
     rec.kind = 'special'; rec.offenseCall = { id: play.id, name: play.name }; rec.defenseCall = { id: block.id, name: block.name };
     const ev = clockRun(Math.round(r.deadAt)); s = { ...s, running: false };
-    push(rec, { phase: 'fieldGoal', before, gap, score });
+    push(rec, { phase: 'fieldGoal', before, gap, score, flags: kfl.flags });
     afterClock(ev);
   };
   const punt = () => {
@@ -244,12 +288,14 @@ export function simulateGame(o: GameOptions): GameRecord {
       const t = callTimeout(s, def);
       if (t) { s = t; note(def, 'timeout', `${teamName(def)} use a timeout to stop the clock (${s.timeouts[def]} left).`); marker('timeout', `Timeout, ${teamName(def)}.`); }
     }
-    const end = s.quarter === 2 || s.quarter >= 4;
-    // Last-second field goal on any down.
-    const fgYards = 100 - s.spot + 17, margin = s.score[off] - s.score[def];
-    if (end && s.clock <= 8 && fgYards <= 45 + 0.15 * K[off].base.kickPower + 2 && (s.quarter === 2 || (margin >= -3 && margin <= 0))) {
-      if (s.running && timeoutCall(decide(off, { beforeFieldGoal: true })) === 'offense') { const t = callTimeout(s, off); if (t) { s = t; marker('timeout', `Timeout, ${teamName(off)}, to set up the kick.`); } }
-      if (s.running) tick(Math.min(snapSeconds('hurry', false, rng), Math.max(0, s.clock - 1)));   // the field-goal unit's fire drill
+    // The kick to end a half, on any down.
+    const fgYards = 100 - s.spot + 17, lsfg = lastSecondFieldGoal(decide(off));
+    if (lsfg !== 'none') {
+      if (lsfg === 'timeout') {
+        const wait = s.clock - rng.int(2, 4);
+        if (wait > 0) tick(wait);   // run the clock down, then stop it for the kick
+        const t = callTimeout(s, off); if (t) { s = t; marker('timeout', `Timeout, ${teamName(off)}, to set up the kick.`); }
+      } else if (lsfg === 'fireDrill') tick(Math.min(snapSeconds('hurry', false, rng), Math.max(0, s.clock - 1)));   // the field-goal unit rushes on
       note(off, 'fieldGoal', `${teamName(off)} kick a ${fgYards}-yard field goal with ${s.clock} seconds left.`);
       fieldGoal(); return;
     }
@@ -307,14 +353,16 @@ export function simulateGame(o: GameOptions): GameRecord {
     const pre = preSnapFouls(rng, lineup(off, oc.play.personnel ?? '11'), defActors, { tags: [], road: off === 'away', tempo: lastTempo[off] === 'hurry', losX });
     const flagSide = (f: Flag): Side => (f.side === 'O' ? off : def);
     if (pre && PENALTIES[pre.foul].deadBall) {
-      const opts = enforce(s, { gain: 0, end: 'tackle', possessionChange: false }, [pre]);
-      s = { ...opts.accept, running: false };
+      const db = deadBallFoul(s, pre);
+      s = db.state;
       const name = pre.foul === 'falseStart' ? 'False start' : 'Delay of game';
+      const extra = db.runoff ? ' and a 10-second runoff' : db.timeoutUsed ? `; ${teamName(off)} use a timeout to avoid the 10-second runoff` : '';
       push({ index: 0, kind: 'marker', startT: 0, duration: 0, t0: 0, offense: off, down: before.down, distance: before.distance, losX: absX(off, losX), firstDownX: absX(off, Math.min(100, losX + before.distance)),
         offenseCall: { id: oc.play.id, name: oc.play.name }, defenseCall: { id: '', name: '' }, actors: [], hz: HZ, frames: [], events: [], checks: [], result: 'tackle', yards: 0,
-        summary: `${name}, ${teamName(off)}: 5 yards.`, scoreBefore: { ...s.score }, scoreAfter: { ...s.score }, drive, gap: { kind: 'huddle', seconds: 1.5 } },
+        summary: `${name}, ${teamName(off)}: ${before.spot - s.spot} yards${extra}.`, scoreBefore: { ...s.score }, scoreAfter: { ...s.score }, drive, gap: { kind: 'huddle', seconds: 1.5 } },
       { phase: 'scrimmage', before, gap: 'huddle', flags: [{ foul: pre.foul, side: flagSide(pre), player: pre.player, accepted: true }] });
-      box[off].penalties++; box[off].penaltyYards += 5;
+      box[off].penalties++; box[off].penaltyYards += before.spot - s.spot;
+      if (db.runoff) tick(db.runoff);
       return;
     }
     const r = simulatePlay({ offense: T[off], defense: T[def], play: oc.play, call: dc, flip: oc.flip, losX, losY, down: s.down, distance: s.distance, fatigue, library: lib,
@@ -353,13 +401,13 @@ export function simulateGame(o: GameOptions): GameRecord {
     const r2 = runoff(s, Math.round(r.deadAt)); s = { ...r2.state, running: stop !== 'stopped' };
     if (r2.events.includes('twoMinuteWarning')) s = { ...s, running: false };
     const expired = s.clock === 0 && prevQ === s.quarter;
-    const offended = flags.length && accepted ? (flags.every(f => f.side === 'D') ? 'D' : null) : null;
+    const fouls: DownFouls = !flags.length || !accepted ? 'none' : flags.every(f => f.side === 'D') ? 'defense' : flags.every(f => f.side === 'O') ? 'offense' : 'offsetting';
     const gapKind: GapKind = scoredNow ? 'score' : s.possession !== off || s.phase !== 'scrimmage' ? 'change' : 'huddle';
     if (out.end !== 'incomplete' && out.end !== 'throwaway' && s.possession === off) { const f = r.frames.at(-1)!; if (f.holder >= 0) losY = Math.max(-HASH, Math.min(HASH, f.pos[2 * f.holder + 1])); }
     push(rec, { phase: 'scrimmage', before, gap: gapKind, score, flags: flags.map(f => ({ foul: f.foul, side: flagSide(f), player: f.player, accepted })) });
     if (r2.events.includes('twoMinuteWarning')) marker('twoMinute', 'Two-minute warning.');
-    // A period cannot end on an accepted defensive foul: one untimed down.
-    if (expired) { const e = endOfPlay(s, true, offended === 'D'); if (e.untimedDown) { s = e; return; } endPeriodIfDue(); }
+    // NFL 4-8-2: a period may be extended by an untimed down (an accepted defensive foul, offsetting fouls) at the end of a half.
+    if (expired) { const e = endOfPlay(s, true, fouls); if (e.untimedDown) { s = e; return; } endPeriodIfDue(); }
   };
 
   const tally = (r: PlayResult, off: Side, def: Side) => {

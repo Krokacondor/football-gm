@@ -66,7 +66,7 @@ export function fourthDown(i: FourthDownInput): { choice: FourthChoice; values: 
 // ---- Clock management and the other game decisions (spec §9) ----------------------------------------------------------
 
 /** One coach deciding for `side` (the offense on its own decisions, the defense on a defensive timeout, the kicking team on a kickoff). */
-export interface DecideInput { s: GameState; hc: Coach; rng: Rng; side: Side; kicker?: Actor; offenseRating?: number; beforeFieldGoal?: boolean }
+export interface DecideInput { s: GameState; hc: Coach; rng: Rng; side: Side; kicker?: Actor; offenseRating?: number }
 export type Tempo = 'huddle' | 'hurry' | 'milk';
 
 const marginOf = (s: GameState, side: Side) => s.score[side] - s.score[other(side)];
@@ -86,6 +86,19 @@ export function spikeOrKneel(i: DecideInput): 'spike' | 'kneel' | 'none' {
   }
   if (m <= 0 && s.running && lateHalf(s) && left < 40 && s.down < 4 && inRange(i) && (mine === 0 || (mine === 1 && left >= 15))) return 'spike';
   return 'none';
+}
+
+/**
+ * The kick to end a half (any margin in the 2nd quarter; tying or winning, down 0–3, in the 4th and overtime), from field-goal range.
+ * Clock running with a timeout: let it run to 0:02–0:04 and call the timeout ('timeout'; from 0:45 in the 4th, rather than snap another
+ * play, and from 0:08 before the half). Running with none: the kicking unit's fire drill under 0:08. Clock stopped under 0:08: kick now.
+ */
+export function lastSecondFieldGoal(i: DecideInput): 'none' | 'now' | 'timeout' | 'fireDrill' {
+  const { s } = i, m = marginOf(s, i.side), late = s.quarter >= 4;
+  if (!lateHalf(s) || s.phase !== 'scrimmage' || !inRange(i) || (late && (m < -3 || m > 0))) return 'none';
+  if (!s.running) return s.clock <= 8 ? 'now' : 'none';
+  if (s.timeouts[i.side] > 0) return s.clock <= (late ? 45 : 8) ? 'timeout' : 'none';
+  return s.clock <= 8 ? 'fireDrill' : 'none';
 }
 
 /** Tempo: hurry when trailing in the last 2:00 of a half, milk when leading in the fourth, otherwise the coach's tempo preference. */
@@ -129,7 +142,6 @@ export function timeoutCall(i: DecideInput): 'none' | 'offense' | 'defense' {
   if (s.timeouts[side] <= 0 || !lateHalf(s)) return 'none';
   const offense = s.possession === side;
   if (!offense) return m < 0 && s.running && left <= 120 && s.quarter >= 4 ? 'defense' : 'none';
-  if (i.beforeFieldGoal && s.running && left < 5) return 'offense';
   if (m < 0 && s.running && left < 40 && spikeOrKneel(i) !== 'spike') return 'offense';
   return 'none';
 }
@@ -140,9 +152,12 @@ export function intentionalSafety(i: DecideInput): boolean {
   return s.quarter >= 4 && marginOf(s, i.side) >= 3 && halfLeft(s) < 20 && s.down === 4 && s.spot <= 5;
 }
 
-/** Garbage time: the fourth quarter with the game decided (WP above 0.98 or below 0.02): play calls lean to runs and safe plays. */
+/**
+ * Garbage time: the fourth quarter (or overtime) with the game truly decided — the trailing team could not catch up even scoring 8 on
+ * every drive it has time for (one per 3:00 left) plus one more for an onside kick. Only the leading team leans to runs and safe plays.
+ */
 export function garbageTime(s: GameState, side: Side): boolean {
   if (s.quarter < 4) return false;
-  const w = winProbability(s, side);
-  return w > 0.98 || w < 0.02;
+  const drives = Math.max(1, Math.ceil(halfLeft(s) / 180));
+  return marginOf(s, side) > 8 * (drives + 1);
 }

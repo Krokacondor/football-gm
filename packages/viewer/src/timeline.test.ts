@@ -77,3 +77,10 @@ test('every hurry-up and spike race ends with the players set: nobody jumps at t
     for (let k = 0; k < 44; k++) expect(Math.abs(a.pos[k] - b.pos[k]), `${p.gap.kind} after record ${i}`).toBeLessThan(0.2);
   });
 });
+test('the victory formation lines up facing the way the offense attacks this quarter', () => {
+  const g = fixtureGame(), k = g.plays.findIndex(p => p.kind === 'play' && p.frames.length && p.phase === 'scrimmage' && p.offense === 'home');
+  const base = g.plays[k], kneel = { ...base, index: k + 1, frames: [], offenseCall: { id: 'kneel', name: 'Kneel' }, attack: -1 as const, losX: 50 };
+  const rec = { ...g, plays: [base, { ...kneel, startT: base.startT + base.duration + base.gap.seconds }] } as GameRecord;
+  const v = positionsAt(rec, rec.plays[1].startT + 0.5), qb = v.actors.findIndex(a => a.pos === 'QB' && a.side === base.offense);
+  expect(v.pos[2 * qb]).toBeGreaterThan(50);   // attacking −x: the QB is on the +x side of the ball
+});

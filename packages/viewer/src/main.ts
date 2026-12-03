@@ -1,15 +1,16 @@
 import type { Recording } from '@fgm/sim';
 import { cameraTarget, nextCamera } from './camera.js';
 import { drawScene } from './draw.js';
-import { cardAt, clockText, locate, positionsAt, scoreboardAt, totalDuration } from './timeline.js';
+import { attackDir, cardAt, clockText, locate, positionsAt, scoreboardAt, totalDuration } from './timeline.js';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $('field') as HTMLCanvasElement, ctx = canvas.getContext('2d')!;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const ord = (n: number) => ['1st', '2nd', '3rd', '4th'][n - 1] ?? `${n}th`;
 const UNIT: Record<string, string> = { kickoff: 'Kickoff', punt: 'Punt', fieldGoal: 'Field goal', try: 'Try' };
-const spot = (x: number, offense: 'home' | 'away', rec: Recording) => {
-  const own = offense === 'home' ? x : 100 - x;
+/** A yard line in words: the offense's own territory below its 50. `attack` is the way the offense attacks this period. */
+const spot = (x: number, offense: 'home' | 'away', attack: 1 | -1, rec: Recording) => {
+  const own = attack > 0 ? x : 100 - x;
   if (own === 50) return 'midfield';
   const team = (own < 50) === (offense === 'home') ? rec.home : rec.away;
   return `${team.abbreviation} ${Math.round(own < 50 ? own : 100 - own)}`;
@@ -42,7 +43,7 @@ function frame(now: number): void {
   const dt = last ? Math.min(0.05, (now - last) / 1000) : 0; last = now;
   if (playing) { t = Math.min(end, t + dt * speed); if (t >= end) playing = false; }
   const view = positionsAt(rec, t), board = scoreboardAt(rec, t), loc = locate(rec, t);
-  const dir = view.play.offense === 'home' ? 1 : -1;
+  const dir = attackDir(view.play);
   cam.x = nextCamera(cam.x, cameraTarget(view.ball[0], dir), dt, reduced.matches);
   const r = canvas.getBoundingClientRect(), dpr = devicePixelRatio || 1;
   if (canvas.width !== Math.round(r.width * dpr) || canvas.height !== Math.round(r.height * dpr)) { canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr); }
@@ -50,7 +51,7 @@ function frame(now: number): void {
   const upcoming = rec.plays[loc.phase === 'play' ? loc.playIndex : loc.playIndex + 1], kick = upcoming?.kind === 'special' ? upcoming : undefined;
   drawScene(ctx, r.width, r.height, rec, view, cam, { losX: board.losX, firstDownX: kick ? -1 : board.firstDownX });
   updateText(board, loc.playIndex, loc.phase === 'play' ? loc.local : Infinity);
-  if (kick) $('situation').textContent = `${UNIT[kick.phase ?? ''] ?? 'Special teams'} · ${spot(kick.losX, kick.offense, rec)}`;
+  if (kick) $('situation').textContent = `${UNIT[kick.phase ?? ''] ?? 'Special teams'} · ${spot(kick.losX, kick.offense, attackDir(kick), rec)}`;
   const card = cardAt(rec, t), cardEl = $('card');
   if (card) { cardEl.textContent = card; cardEl.hidden = false; } else cardEl.hidden = true;
   ($('scrub') as HTMLInputElement).value = String(t);
@@ -60,7 +61,7 @@ function frame(now: number): void {
 
 function updateText(b: ReturnType<typeof scoreboardAt>, playIndex: number, local: number): void {
   $('home-score').textContent = String(b.home); $('away-score').textContent = String(b.away);
-  $('situation').textContent = `${ord(b.down)} & ${b.distance >= 100 - (b.offense === 'home' ? b.losX : 100 - b.losX) ? 'Goal' : b.distance} · ${spot(b.losX, b.offense, rec)}`;
+  $('situation').textContent = `${ord(b.down)} & ${b.distance >= 100 - (b.attack > 0 ? b.losX : 100 - b.losX) ? 'Goal' : b.distance} · ${spot(b.losX, b.offense, b.attack, rec)}`;
   $('possession').textContent = `${(b.offense === 'home' ? rec.home : rec.away).abbreviation} ball`;
   const clockEl = $('clock');
   if (b.quarter !== undefined && b.clock !== undefined) {

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { createRng } from '@fgm/core';
 import { generateLeague, type Coach } from '@fgm/people';
 import { makeActor } from '../actors.js';
-import { fourthDown } from './decide.js';
+import { fourthDown, garbageTime } from './decide.js';
 import { newGame, type GameState } from './state.js';
 import { winProbability } from './wp.js';
 
@@ -41,4 +41,13 @@ test('win probability: leading late is near 1, ties at kickoff near 0.5, monoton
   const ws = [-14, -7, -3, 0, 3, 7, 14].map(m => winProbability(gs({ q: 3, clock: 300, margin: m }), 'home'));
   for (let k = 1; k < ws.length; k++) expect(ws[k]).toBeGreaterThan(ws[k - 1]);
   expect(winProbability(gs({ q: 3, clock: 300, margin: 3 }), 'home') + winProbability(gs({ q: 3, clock: 300, margin: 3 }), 'away')).toBeCloseTo(1, 6);
+});
+test('garbage time only when the game is truly decided, and only for the leading team', () => {
+  const at = (q: 3 | 4, clock: number, home: number, away: number) => ({ ...newGame({ openingKick: 'away' }), quarter: q, clock, phase: 'scrimmage' as const, possession: 'home' as const, score: { home, away } });
+  expect(garbageTime(at(4, 90, 24, 7), 'home')).toBe(true);
+  expect(garbageTime(at(4, 90, 24, 7), 'away')).toBe(false);
+  expect(garbageTime(at(4, 90, 23, 7), 'home')).toBe(false);
+  expect(garbageTime(at(4, 300, 31, 7), 'home')).toBe(false);
+  expect(garbageTime(at(4, 300, 32, 7), 'home')).toBe(true);
+  expect(garbageTime(at(3, 60, 45, 0), 'home')).toBe(false);
 });

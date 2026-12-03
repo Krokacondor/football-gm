@@ -29,6 +29,8 @@ export interface PlayRecord {
   flags?: { foul: string; side: 'home' | 'away'; player: string; accepted: boolean }[];
   /** Points this record put on the board, and for whom. */
   score?: { side: 'home' | 'away'; kind: ScoreKind };
+  /** Format 2: +1 when the offense attacks toward x = 100 this period, −1 otherwise (teams change goals after the 1st and 3rd quarters). */
+  attack?: 1 | -1;
 }
 export interface Recording { format: 1 | 2; engineVersion: string; seed: number; league: { seed: number; teamCount: number }; home: TeamMeta; away: TeamMeta; plays: PlayRecord[] }
 
@@ -50,7 +52,7 @@ export function encodePlay(r: PlayResult, c: EncodeCtx): PlayRecord {
   const offSide = c.offense, defSide = c.offense === 'home' ? 'away' : 'home';
   return {
     index: c.index, kind: 'play', startT: c.startT, duration: kept.at(-1)!.t - kept[0].t, t0: kept[0].t,
-    offense: c.offense, down: c.down, distance: c.distance, losX: losAbs, firstDownX: c.dir > 0 ? Math.min(100, c.losX + c.distance) : Math.max(0, 100 - c.losX - c.distance),
+    offense: c.offense, attack: c.dir, down: c.down, distance: c.distance, losX: losAbs, firstDownX: c.dir > 0 ? Math.min(100, c.losX + c.distance) : Math.max(0, 100 - c.losX - c.distance),
     offenseCall: { id: '', name: '' }, defenseCall: { id: '', name: '' },
     actors: r.actors.map(a => ({ id: a.id, playerId: a.playerId, name: c.names.get(a.playerId) ?? a.playerId, pos: a.pos, side: a.side === 'O' ? offSide : defSide })),
     hz: HZ, frames,

@@ -23,6 +23,26 @@ export function startPossession(s: GameState, side: Side, spot: number): GameSta
   return { ...s, possession: side, spot: at, ...firstDown(at), phase: over ? 'end' : 'scrimmage', ot };
 }
 
+/**
+ * The kicking team comes up with its own kick (an onside recovery, a muff): its ball. In overtime a kickoff recovered this way
+ * counts as the receivers' chance to possess (NFL 16-1-5c), so the game can end on it.
+ */
+export function kickingTeamRecovers(s: GameState, kicking: Side, spot: number, onKickoff: boolean): GameState {
+  const recv = other(kicking), ot = s.ot && onKickoff ? { ...s.ot, possessions: { ...s.ot.possessions, [recv]: s.ot.possessions[recv] + 1 } } : s.ot;
+  return startPossession({ ...s, ot }, kicking, spot);
+}
+
+/**
+ * A blocked scrimmage kick the kicking team recovers behind the line (NFL 9-3-1 Item 1): the series continues from the recovery spot;
+ * reaching the line to gain is a first down, and on fourth down short of it the ball goes over on downs. `spot` is in the kickers' yard lines.
+ */
+export function blockedKickKept(s: GameState, spot: number): GameState {
+  const at = Math.max(1, Math.min(99, Math.round(spot))), gained = at - s.spot;
+  if (gained >= s.distance) return { ...s, spot: at, ...firstDown(at), phase: 'scrimmage' };
+  if (s.down === 4) return startPossession(s, other(s.possession), 100 - at);
+  return { ...s, spot: at, down: (s.down + 1) as 2 | 3 | 4, distance: s.distance - gained, phase: 'scrimmage' };
+}
+
 /** A safety: 2 points to `scorer`, the other team free-kicks from its 20. In overtime it ends the game. */
 export function safetyScored(s: GameState, scorer: Side): GameState {
   return otCheck({ ...s, score: add(s, scorer, 2), phase: 'freeKick', possession: other(scorer), spot: RULES.safetyFreeKickFrom, down: 1, distance: 10 }, scorer, 'defensive');
@@ -64,10 +84,21 @@ export function applyTry(s: GameState, o: { kind: 'kick' | 'twoPoint'; good: boo
   return { ...s, score, phase: over ? 'end' : 'kickoff', spot: RULES.kickoffFrom, down: 1, distance: 10, running: false };
 }
 
-/** After each play: if the period's clock ran out, an accepted defensive foul gives an untimed down, a pending try is still played, otherwise the period ends. */
-export function endOfPlay(s: GameState, clockExpired: boolean, acceptedDefensivePenalty: boolean): GameState {
+/** Which team's accepted fouls a down carried: none, the defense's, the offense's, or both (offsetting). */
+export type DownFouls = 'none' | 'defense' | 'offense' | 'offsetting';
+
+/**
+ * After a down on which the period's clock ran out (NFL 4-8-2): a pending try is still played. At the end of a half, offsetting fouls
+ * give an untimed down, and an accepted defensive foul lets the offense take one (it declines when it already leads at the end of the
+ * game); an offensive foul never extends a period, and after the 1st or 3rd quarter the enforced foul simply carries into the next.
+ */
+export function endOfPlay(s: GameState, clockExpired: boolean, fouls: DownFouls): GameState {
   if (!clockExpired || s.phase === 'end') return s;
-  if (acceptedDefensivePenalty && s.phase === 'scrimmage') return { ...s, untimedDown: true };
+  const halfEnd = s.quarter === 2 || s.quarter >= 4, off = s.possession;
+  if (s.phase === 'scrimmage' && halfEnd) {
+    if (fouls === 'offsetting') return { ...s, untimedDown: true };
+    if (fouls === 'defense' && !(s.quarter >= 4 && s.score[off] > s.score[other(off)])) return { ...s, untimedDown: true };
+  }
   if (s.phase === 'try') return s;
   return nextPeriod(s);
 }

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { createRng } from '@fgm/core';
 import { generateLeague, type Coach } from '@fgm/people';
 import { makeActor } from '../actors.js';
-import { garbageTime, intentionalSafety, kickoffChoice, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput } from './decide.js';
+import { garbageTime, lastSecondFieldGoal, intentionalSafety, kickoffChoice, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput } from './decide.js';
 import { newGame } from './state.js';
 
 const L = generateLeague(7, 16), T = L.teams[0];
@@ -54,4 +54,16 @@ test('snap timing: huddle 25–34 s, hurry 8–14 s, milk 37–40 s of the play 
 test('garbage time is a decided fourth quarter only', () => {
   expect(garbageTime(d({ q: 4, clock: 300, margin: 28 }).s, 'home')).toBe(true); expect(garbageTime(d({ q: 3, clock: 300, margin: 28 }).s, 'home')).toBe(false);
   expect(garbageTime(d({ q: 4, clock: 300, margin: 3 }).s, 'home')).toBe(false);
+});
+test('last-second field goal: run the clock to 0:02–0:04 and use a timeout; with none, fire drill under 0:08; kick at once when the clock is stopped', () => {
+  const at = (clock: number, running: boolean, timeouts: number, margin = -1, quarter: 2 | 4 = 4) => ({ ...newGame({ openingKick: 'away' }), quarter, clock, running, phase: 'scrimmage' as const, possession: 'home' as const, spot: 80, down: 2 as const, distance: 6,
+    score: { home: 20 + margin, away: 20 }, timeouts: { home: timeouts, away: 3 } });
+  const lsfg = (s: ReturnType<typeof at>) => lastSecondFieldGoal({ s, hc: L.coaches[0], rng: createRng(1), side: 'home' });
+  expect(lsfg(at(30, true, 1))).toBe('timeout');
+  expect(lsfg(at(30, true, 0))).toBe('none');
+  expect(lsfg(at(7, true, 0))).toBe('fireDrill');
+  expect(lsfg(at(7, false, 0))).toBe('now');
+  expect(lsfg(at(30, true, 1, -7))).toBe('none');
+  expect(lsfg(at(30, true, 1, 0, 2))).toBe('none');
+  expect(lsfg(at(6, true, 1, 0, 2))).toBe('timeout');
 });

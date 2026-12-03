@@ -49,9 +49,12 @@ function travel(from: Picture, to: Picture, speed: number, elapsed: number): Flo
   return pos;
 }
 
+/** Which way a record's offense attacks: +1 toward x = 100. Format 1 had home always attacking +x. */
+export const attackDir = (p: Pick<PlayRecord, 'offense' | 'attack'>): 1 | -1 => p.attack ?? (p.offense === 'home' ? 1 : -1);
+
 /** The victory formation at the record's line of scrimmage, built from the last real play's people. */
 function victory(p: PlayRecord, from: Picture, kneeling: boolean): Picture {
-  const dir = p.offense === 'home' ? 1 : -1, x0 = p.losX, y0 = Math.max(-3.08, Math.min(3.08, from.ball[1]));
+  const dir = attackDir(p), x0 = p.losX, y0 = Math.max(-3.08, Math.min(3.08, from.ball[1]));
   const off = from.actors.map((a, i) => [a, i] as const).filter(([a]) => a.side === p.offense);
   const def = from.actors.map((a, i) => [a, i] as const).filter(([a]) => a.side !== p.offense);
   // Offense: centre and four linemen, QB under centre, two wings, two up-backs, one deep. Defense: seven at the line, four back.
@@ -73,7 +76,7 @@ function victory(p: PlayRecord, from: Picture, kneeling: boolean): Picture {
 
 /** A quick line-up at the ball when no scrimmage formation follows (a kicking unit comes on after the spike): everyone runs straight to the line. */
 function lineUp(p: PlayRecord, from: Picture): Picture {
-  const dir = p.offense === 'home' ? 1 : -1, x0 = p.losX, y0 = Math.max(-3.08, Math.min(3.08, from.ball[1])), pos = new Float32Array(from.pos);
+  const dir = attackDir(p), x0 = p.losX, y0 = Math.max(-3.08, Math.min(3.08, from.ball[1])), pos = new Float32Array(from.pos);
   from.actors.forEach((a, i) => {
     const o = a.side === p.offense;
     pos[2 * i] = x0 + dir * (o ? (a.pos === 'QB' ? -1.3 : -1) : 1);
@@ -133,6 +136,9 @@ export function positionsAt(rec: Recording, t: number): View {
   const race = RACE[kind];
   if (kind === 'spike' && next && toRec.kind !== 'play') { const set2 = lineUp(next, last); return base({ ...set2, pos: travel(last, set2, RACE.spike!, loc.local) }); }
   if (race) return base({ ...set, pos: travel(last, set, race, loc.local), holder: -1 });
+  // A flag or card right after a race (a false start in the hurry-up): the players stay set where they raced to.
+  const raced = fromRec.gap?.kind === 'hurry' || fromRec.gap?.kind === 'spike';
+  if (raced && p.kind === 'marker') return { ...base(set), flags: flagsOf(p, Infinity) };
   const gap = gapLength(rec, i);
   if (CARDS.has(kind)) return loc.local < Math.min(0.6, gap / 2) ? held : base(set);
   // Huddle: hold the end of the play, then cut to the next formation already set — unless a card comes first.
@@ -141,7 +147,7 @@ export function positionsAt(rec: Recording, t: number): View {
 }
 
 export interface Scoreboard {
-  home: number; away: number; down: number; distance: number; losX: number; firstDownX: number; offense: 'home' | 'away'; lastSummary: string;
+  home: number; away: number; down: number; distance: number; losX: number; firstDownX: number; offense: 'home' | 'away'; attack: 1 | -1; lastSummary: string;
   /** Format 2 only: the quarter, the game clock in seconds, and timeouts left. */
   quarter?: number; clock?: number; timeouts?: { home: number; away: number };
 }
@@ -150,14 +156,14 @@ export function scoreboardAt(rec: Recording, t: number): Scoreboard {
   if (loc.phase === 'play') {
     const prev = rec.plays[i - 1], u = p.duration > 0 ? Math.min(1, Math.max(0, (t - p.startT) / p.duration)) : 1;
     const clock = p.clockBefore === undefined || p.clockAfter === undefined ? undefined : p.clockBefore - (p.clockBefore - p.clockAfter) * u;
-    return { ...p.scoreBefore, down: p.down, distance: p.distance, losX: p.losX, firstDownX: p.firstDownX, offense: p.offense, lastSummary: prev?.summary ?? '',
+    return { ...p.scoreBefore, down: p.down, distance: p.distance, losX: p.losX, firstDownX: p.firstDownX, offense: p.offense, attack: attackDir(p), lastSummary: prev?.summary ?? '',
       quarter: p.quarter, clock, timeouts: prev?.timeouts ?? p.timeouts };
   }
   const next = rec.plays[i + 1] ?? p;
   // Between plays the clock runs on (or not) toward the next snap's clock, over the gap.
   let clock = p.clockAfter;
   if (clock !== undefined && next !== p && next.clockBefore !== undefined && next.quarter === p.quarter) { const g = gapLength(rec, i), u = g > 0 ? Math.min(1, loc.local / g) : 1; clock = clock - (clock - next.clockBefore) * u; }
-  return { ...p.scoreAfter, down: next.down, distance: next.distance, losX: next.losX, firstDownX: next.firstDownX, offense: next.offense, lastSummary: p.summary,
+  return { ...p.scoreAfter, down: next.down, distance: next.distance, losX: next.losX, firstDownX: next.firstDownX, offense: next.offense, attack: attackDir(next), lastSummary: p.summary,
     quarter: p.quarter, clock, timeouts: p.timeouts };
 }
 

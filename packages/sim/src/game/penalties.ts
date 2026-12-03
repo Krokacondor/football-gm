@@ -4,6 +4,7 @@ import type { Actor } from '../actors.js';
 import { clamp } from '../checks.js';
 import type { World } from '../engine.js';
 import { effective, type RatingCtx } from '../ratings.js';
+import { RULES } from './rules.js';
 import { applyScrimmage, type DownOutcome } from './score.js';
 import { other, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
@@ -90,6 +91,39 @@ export function enforce(s: GameState, outcome: DownOutcome, flags: Flag[]): { ac
   const worst = [...flags].sort((a, b) => (PENALTIES[b.foul].yards + (PENALTIES[b.foul].autoFirst ? 10 : 0) + (b.foul === 'dpi' ? 20 : 0)) - (PENALTIES[a.foul].yards + (PENALTIES[a.foul].autoFirst ? 10 : 0) + (a.foul === 'dpi' ? 20 : 0)))[0];
   const accept = enforceOne(s, outcome, worst);
   return { accept, decline: PENALTIES[worst.foul].deadBall ? accept : played };
+}
+
+/**
+ * A dead-ball foul before the snap (false start, delay of game): enforced at once. By the offense after the two-minute warning with the
+ * clock running, the defense may add a 10-second runoff (NFL 4-7-1) and takes it unless it trails; the offense spends a timeout instead
+ * when it is not ahead and has one. The game clock then starts on the ready signal. On an untimed down (clock at 0:00) the down is
+ * still to be played.
+ */
+export function deadBallFoul(s: GameState, flag: Flag): { state: GameState; runoff: number; timeoutUsed: boolean } {
+  const off = s.possession, def = other(off);
+  const state: GameState = { ...enforce(s, { gain: 0, end: 'tackle', possessionChange: false }, [flag]).accept, running: false, untimedDown: s.clock === 0 };
+  const late = (s.quarter === 2 || s.quarter >= 4) && s.clock <= RULES.twoMinute && s.clock > 0;
+  if (flag.side !== 'O' || !s.running || !late || s.score[def] < s.score[off]) return { state, runoff: 0, timeoutUsed: false };
+  if (s.timeouts[off] > 0 && s.score[off] <= s.score[def]) return { state: { ...state, timeouts: { ...state.timeouts, [off]: state.timeouts[off] - 1 } }, runoff: 0, timeoutUsed: true };
+  return { state: { ...state, running: true }, runoff: 10, timeoutUsed: false };
+}
+
+/**
+ * Fouls on a kick the receivers end up with (NFL-simplified). `endRecv` is where the run ended in the receivers' yard lines (100 for a
+ * return touchdown); flag spots are in the kickers' yard lines. A receiving-team foul is enforced from the spot of the foul or the end
+ * of the run, whichever is worse for them (half the distance; in their own end zone, a safety). A kicking-team foul is added to the end
+ * of the run. Fouls by both teams: the kick is replayed. Returns the receivers' new yard line.
+ */
+export function kickFoulSpot(endRecv: number, flags: Flag[]): number | 'replay' | 'safety' {
+  const worst = (side: 'O' | 'D') => flags.filter(f => f.side === side).sort((a, b) => PENALTIES[b.foul].yards - PENALTIES[a.foul].yards)[0];
+  const k = worst('O'), r = worst('D');
+  if (k && r) return 'replay';
+  if (r) {
+    const base = Math.min(100 - r.spotX, endRecv);
+    if (base <= 0) return 'safety';
+    return Math.max(1, Math.round(base - Math.min(PENALTIES[r.foul].yards, base / 2)));
+  }
+  return Math.min(99, Math.round(endRecv + Math.min(PENALTIES[k.foul].yards, (100 - endRecv) / 2)));
 }
 
 /** Whether `x` is at least as good as `y` for `side` on every count: score, possession, field position, then down and distance. */

@@ -21,11 +21,33 @@ test('the play clock runs before a punt or field goal when the clock was running
   });
   expect(n).toBeGreaterThan(20);
 });
-test('a touchdown as the period runs out still gets its try before the period ends (seeds where it happens)', () => {
-  for (const k of [5, 9, 11]) {
+test('a touchdown as the period runs out still gets its try before the period ends', () => {
+  let found = 0;
+  for (let k = 0; k < 60 && found < 2; k++) {
     const g = simulateGame({ league: L, homeId: L.teams[2 * (k % 8)].id, awayId: L.teams[2 * (k % 8) + 1].id, seed: 300 + k });
-    const i = g.plays.findIndex(p => p.kind === 'play' && p.phase === 'scrimmage' && p.clockAfter === 0 && p.score?.kind === 'touchdown');
-    expect(i).toBeGreaterThanOrEqual(0);
-    expect(g.plays[i + 1]).toMatchObject({ phase: 'try', quarter: g.plays[i].quarter });
+    g.plays.forEach((p, i) => {
+      if (p.kind !== 'play' || p.phase !== 'scrimmage' || p.clockAfter !== 0 || p.score?.kind !== 'touchdown') return;
+      found++; expect(g.plays[i + 1]).toMatchObject({ phase: 'try', quarter: p.quarter });
+    });
   }
+  expect(found).toBeGreaterThan(0);
+});
+test('teams change goals after the 1st and 3rd quarters: each team attacks opposite ways in Q1 and Q2, and in Q3 and Q4', async () => {
+  for (const g of await all()) {
+    const dirs = (q: number) => new Set(g.plays.filter(p => p.kind === 'play' && p.quarter === q && p.offense === 'home' && p.frames.length).map(p => p.attack));
+    for (const [a, b] of [[1, 2], [3, 4]]) { const da = dirs(a), db = dirs(b); expect(da.size).toBe(1); expect(db.size).toBe(1); expect([...da][0]).toBe(-[...db][0]!); }
+    // The ball is snapped at the line of scrimmage, whichever way the offense attacks.
+    for (const p of g.plays.filter(p => p.kind === 'play' && p.phase === 'scrimmage' && p.frames.length)) expect(Math.abs(p.frames[0][44] / 20 - p.losX)).toBeLessThan(1.5);
+  }
+});
+test('flags on kick returns are enforced: an accepted one moves the ball, and the next snap is where the flag put it', async () => {
+  let n = 0;
+  for (const g of await all()) g.plays.forEach((p, i) => {
+    if (p.kind !== 'special' || !p.flags.some(f => f.accepted) || !/then the flag/.test(p.summary)) return;
+    n++;
+    const next = g.plays.slice(i + 1).find(q => q.kind === 'play'), at = Number(/at their own (\d+)/.exec(p.summary)![1]);
+    const own = next!.attack! > 0 ? next!.losX : 100 - next!.losX;
+    expect(next!.offense).not.toBe(p.offense); expect(own).toBe(at);
+  });
+  expect(n).toBeGreaterThan(0);
 });

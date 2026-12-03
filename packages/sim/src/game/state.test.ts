@@ -32,3 +32,8 @@ test('a tie after four quarters goes to a 10-minute overtime with two timeouts e
   expect(s.quarter).toBe(5); expect(s.clock).toBe(600); expect(s.timeouts).toEqual({ home: 2, away: 2 }); expect(s.ot).not.toBeNull();
   expect(nextPeriod({ ...newGame({ openingKick: 'home' }), quarter: 4, clock: 0, score: { home: 20, away: 17 } }).phase).toBe('end');
 });
+test('overtime starts with its own coin toss: the winner receives', () => {
+  const tied = { ...newGame({ openingKick: 'home' }), quarter: 4 as const, clock: 0, score: { home: 17, away: 17 } };
+  expect(nextPeriod(tied, { otReceiver: 'away' })).toMatchObject({ quarter: 5, phase: 'kickoff', possession: 'home' });
+  expect(nextPeriod(tied, { otReceiver: 'home' })).toMatchObject({ quarter: 5, phase: 'kickoff', possession: 'away' });
+});

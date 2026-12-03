@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { applyScrimmage, applyTry, endOfPlay, otCheck, returnTouchdown, startPossession } from './score.js';
+import { applyScrimmage, applyTry, blockedKickKept, endOfPlay, kickingTeamRecovers, otCheck, returnTouchdown, startPossession } from './score.js';
 import { newGame, nextPeriod } from './state.js';
 
 test('first down, turnover on downs, touchdown into try', () => {
@@ -25,13 +25,17 @@ test('safety: 2 points to the defense, scored-on team free-kicks', () => {
   const r = applyScrimmage(s, { gain: -3, end: 'tackle', possessionChange: false, safety: true });
   expect(r.state.score.away).toBe(2); expect(r.state.phase).toBe('freeKick'); expect(r.state.possession).toBe('home'); expect(r.state.spot).toBe(20);
 });
-test('a touchdown as time expires still gets its try; a defensive foul at 0:00 gives an untimed down', () => {
+test('end of a period (NFL 4-8-2): a try is still played; an accepted defensive foul lets the offense take an untimed down at the end of a half; offsetting fouls always do', () => {
   const s = { ...newGame({ openingKick: 'away' }), quarter: 4 as const, clock: 0, phase: 'try' as const };
-  expect(endOfPlay(s, true, false).phase).toBe('try');
-  expect(endOfPlay({ ...s, phase: 'scrimmage' }, true, true).untimedDown).toBe(true);
-  expect(endOfPlay(s, true, true).untimedDown).toBe(false);   // a foul on the scoring play: the try is the extra down
-  expect(endOfPlay({ ...s, phase: 'scrimmage', score: { home: 7, away: 3 } }, true, false).phase).toBe('end');
-  expect(endOfPlay({ ...s, phase: 'scrimmage', quarter: 1 }, true, false).quarter).toBe(2);
+  expect(endOfPlay(s, true, 'none').phase).toBe('try');
+  expect(endOfPlay(s, true, 'defense').untimedDown).toBe(false);   // a foul on the scoring play: the try is the extra down
+  const sc = { ...s, phase: 'scrimmage' as const, possession: 'home' as const };
+  expect(endOfPlay(sc, true, 'defense').untimedDown).toBe(true);
+  expect(endOfPlay({ ...sc, score: { home: 10, away: 7 } }, true, 'defense').phase).toBe('end');   // leading: the offense declines the extension
+  expect(endOfPlay({ ...sc, quarter: 2 }, true, 'offsetting').untimedDown).toBe(true);
+  expect(endOfPlay({ ...sc, quarter: 2 }, true, 'offense').quarter).toBe(3);
+  expect(endOfPlay({ ...sc, quarter: 1 }, true, 'defense')).toMatchObject({ quarter: 2, untimedDown: false });   // no extension after the 1st or 3rd
+  expect(endOfPlay({ ...sc, score: { home: 7, away: 3 } }, true, 'none').phase).toBe('end');
 });
 test('overtime: defensive score ends it; field goal each then next score wins; regular-season tie stands', () => {
   const ot = nextPeriod({ ...newGame({ openingKick: 'home' }), quarter: 4, clock: 0, score: { home: 10, away: 10 } });
@@ -40,8 +44,8 @@ test('overtime: defensive score ends it; field goal each then next score wins; r
   expect(s.phase).not.toBe('end');
   s = otCheck({ ...s, score: { home: 13, away: 13 }, ot: { possessions: { home: 1, away: 1 }, firstScore: 'home' } }, 'away', 'fieldGoal'); expect(s.phase).not.toBe('end');
   expect(otCheck({ ...s, score: { home: 16, away: 13 } }, 'home', 'fieldGoal').phase).toBe('end');
-  expect(endOfPlay({ ...ot, clock: 0, phase: 'scrimmage' }, true, false).phase).toBe('end');
-  expect(endOfPlay({ ...ot, playoff: true, clock: 0, phase: 'scrimmage' }, true, false).phase).not.toBe('end');
+  expect(endOfPlay({ ...ot, clock: 0, phase: 'scrimmage' }, true, 'none').phase).toBe('end');
+  expect(endOfPlay({ ...ot, playoff: true, clock: 0, phase: 'scrimmage' }, true, 'none').phase).not.toBe('end');
 });
 test('try: kick 1, two-point 2, defensive return 2 to the defense; the scoring team then kicks off', () => {
   const s = { ...newGame({ openingKick: 'away' }), phase: 'try' as const, possession: 'home' as const, score: { home: 6, away: 0 } };
@@ -82,4 +86,16 @@ test("overtime: an opening-kickoff return touchdown is the receivers' possession
   expect(k).toMatchObject({ phase: 'try', possession: 'away', score: { home: 10, away: 16 } }); expect(k.ot!.possessions.away).toBe(1);
   expect(returnTouchdown(otState({ home: 10, away: 10 }, { home: 1, away: 0 }), 'away', false).phase).toBe('end');
   expect(returnTouchdown({ ...newGame({ openingKick: 'home' }), phase: 'scrimmage' }, 'away', false)).toMatchObject({ phase: 'try', possession: 'away', spot: 85 });
+});
+test("overtime: a kickoff the kicking team recovers counts as the receivers' chance to possess (NFL 16-1-5c)", () => {
+  const ko = (score: { home: number; away: number }) => ({ ...otState(score, { home: 1, away: 0 }), phase: 'kickoff' as const, possession: 'home' as const });
+  expect(kickingTeamRecovers(ko({ home: 3, away: 0 }), 'home', 46, true).phase).toBe('end');
+  expect(kickingTeamRecovers(ko({ home: 0, away: 0 }), 'home', 46, true)).toMatchObject({ phase: 'scrimmage', possession: 'home', spot: 46 });
+  expect(kickingTeamRecovers({ ...newGame({ openingKick: 'home' }), phase: 'kickoff' }, 'home', 46, true)).toMatchObject({ phase: 'scrimmage', possession: 'home', down: 1 });
+});
+test('a blocked kick the kicking team recovers behind the line: same series (NFL 9-3-1); on 4th down a turnover on downs unless it reached the line to gain', () => {
+  const at = (down: 1 | 2 | 3 | 4, distance: number) => ({ ...newGame({ openingKick: 'away' }), phase: 'scrimmage' as const, possession: 'home' as const, spot: 70, down, distance });
+  expect(blockedKickKept(at(2, 8), 62)).toMatchObject({ possession: 'home', spot: 62, down: 3, distance: 16 });
+  expect(blockedKickKept(at(4, 3), 62)).toMatchObject({ possession: 'away', spot: 38, down: 1 });
+  expect(blockedKickKept(at(4, 3), 74)).toMatchObject({ possession: 'home', spot: 74, down: 1, distance: 10 });
 });
