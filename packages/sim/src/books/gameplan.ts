@@ -47,7 +47,7 @@ function matchup(play: OffensePlay | DefenseCall, s: OpponentScout): number {
     shortYardage: 0.5 };
   return (play.stops ?? []).reduce((sum, t) => sum + centered(Math.min(1, rate[t] ?? 0.5)), 0);
 }
-function rosterTerm(play: OffensePlay | DefenseCall, fit: RosterFit): number {
+export function rosterTerm(play: OffensePlay | DefenseCall, fit: RosterFit): number {
   if (!('formationId' in play)) return 0;
   let s = (fit.personnel[play.personnel ?? '11'] - 0.5) * 2;
   if (play.run?.carrier === 'QB') s += (fit.qbMobility - 0.5);
