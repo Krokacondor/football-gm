@@ -62,3 +62,87 @@ export function fourthDown(i: FourthDownInput): { choice: FourthChoice; values: 
   const choice = [...allowed].sort((a, b) => seen[b] - seen[a])[0] ?? 'go';
   return { choice, values };
 }
+
+// ---- Clock management and the other game decisions (spec §9) ----------------------------------------------------------
+
+/** One coach deciding for `side` (the offense on its own decisions, the defense on a defensive timeout, the kicking team on a kickoff). */
+export interface DecideInput { s: GameState; hc: Coach; rng: Rng; side: Side; kicker?: Actor; offenseRating?: number; beforeFieldGoal?: boolean }
+export type Tempo = 'huddle' | 'hurry' | 'milk';
+
+const marginOf = (s: GameState, side: Side) => s.score[side] - s.score[other(side)];
+/** Seconds left in the half (overtime counts as its own half). */
+export const halfLeft = (s: GameState) => (s.quarter === 1 || s.quarter === 3 ? s.clock + RULES.quarterSeconds : s.clock);
+const lateHalf = (s: GameState) => s.quarter !== 1 && s.quarter !== 3;
+/** In field-goal range: the kicker's range, or the opponent 40 (a 57-yarder) without one. */
+const inRange = (i: DecideInput) => 100 - i.s.spot + 17 <= (i.kicker ? fgRange(i.kicker, { tags: [] }) : 57);
+
+/** Spike when trailing or tied with the clock running under 0:40 in range and no timeout to spare; kneel when the opponent cannot stop the clock enough. */
+export function spikeOrKneel(i: DecideInput): 'spike' | 'kneel' | 'none' {
+  const { s } = i, m = marginOf(s, i.side), left = halfLeft(s), mine = s.timeouts[i.side], theirs = s.timeouts[other(i.side)];
+  if (m > 0 && s.quarter >= 4 && s.phase === 'scrimmage') {
+    // Victory formation: n snaps left, each ~2 s; the clock runs ~40 s before each unless they stop it with a timeout.
+    const n = 5 - s.down, gaps = s.running ? n : n - 1, burn = n * 2 + Math.max(0, gaps - theirs) * RULES.playClock;
+    if (burn >= left) return 'kneel';
+  }
+  if (m <= 0 && s.running && lateHalf(s) && left < 40 && s.down < 4 && inRange(i) && (mine === 0 || (mine === 1 && left >= 15))) return 'spike';
+  return 'none';
+}
+
+/** Tempo: hurry when trailing in the last 2:00 of a half, milk when leading in the fourth, otherwise the coach's tempo preference. */
+export function tempo(i: DecideInput): Tempo {
+  const { s } = i, m = marginOf(s, i.side), left = halfLeft(s);
+  if (lateHalf(s) && left <= 120 && m < 0) return 'hurry';
+  if (s.quarter >= 4 && m > 0) return i.rng.chance(0.92) ? 'milk' : 'huddle';
+  if (s.quarter >= 4 && m < -8 && left < 420) return 'hurry';
+  const pref = i.hc.preferences.tempo / 100, r = i.rng.next();
+  return r < 0.02 + 0.3 * pref * pref ? 'hurry' : r > 0.98 ? 'milk' : 'huddle';
+}
+/** Game seconds from the end of the last play to the snap: off the 40-second play clock, or the 25-second clock after a stop. */
+export function snapSeconds(t: Tempo, afterStop: boolean, rng: Rng): number {
+  const [lo, hi] = afterStop ? (t === 'hurry' ? [6, 10] : t === 'milk' ? [22, 25] : [15, 22]) : (t === 'hurry' ? [8, 14] : t === 'milk' ? [37, 40] : [25, 34]);
+  return Math.round(lo + (hi - lo) * rng.next());
+}
+
+/** Extra point or two: compare win probability after +1 and +2 (and none), with a conventional lean to the kick that aggression moves. */
+export function tryChoice(i: DecideInput): 'kick' | 'twoPoint' {
+  const { s } = i, side = i.side, wp = (pts: number) => winProbability({ ...s, score: { ...s.score, [side]: s.score[side] + pts }, phase: 'kickoff', possession: side }, side);
+  const pk = i.kicker ? fgChance(i.kicker, 33, { tags: [] }) : 0.95, p2 = clamp(0.48 + ((i.offenseRating ?? 70) - 70) * 0.004, 0.2, 0.75);
+  const none = wp(0), kick = pk * wp(1) + (1 - pk) * none, two = p2 * wp(2) + (1 - p2) * none;
+  const threshold = 0.002 - 0.004 * (i.hc.preferences.aggression - 50) / 50, sd = 0.003 * (1 - i.hc.ratings.gameManagement / 100);
+  return two - kick + i.rng.normal(0, sd) > threshold ? 'twoPoint' : 'kick';
+}
+
+/** Kickoffs: onside when trailing late and it is worth more than kicking deep; a squib to run out a half; a rare surprise onside. */
+export function kickoffChoice(i: DecideInput): 'deep' | 'squib' | 'onside' {
+  const { s } = i, side = i.side, opp = other(side), m = marginOf(s, side), left = halfLeft(s);
+  const wp = (x: Partial<GameState>) => winProbability({ ...s, phase: 'scrimmage', down: 1, distance: 10, ...x }, side);
+  const deep = wp({ possession: opp, spot: 25 }), RECOVER = 0.1;
+  const onside = RECOVER * wp({ possession: side, spot: 46 }) + (1 - RECOVER) * wp({ possession: opp, spot: 54 });
+  if (s.quarter >= 4 && m < 0 && onside > deep) return 'onside';
+  if (lateHalf(s) && left < 20 && m >= 0) return 'squib';
+  return i.rng.chance(0.003 * (1 + (i.hc.preferences.aggression - 50) / 50)) ? 'onside' : 'deep';
+}
+
+/** Timeouts: the defense stops a running clock when trailing in the last 2:00; the offense when trailing under 0:40 with no spike, and to set up a last-second field goal. */
+export function timeoutCall(i: DecideInput): 'none' | 'offense' | 'defense' {
+  const { s } = i, side = i.side, m = marginOf(s, side), left = halfLeft(s);
+  if (s.timeouts[side] <= 0 || !lateHalf(s)) return 'none';
+  const offense = s.possession === side;
+  if (!offense) return m < 0 && s.running && left <= 120 && s.quarter >= 4 ? 'defense' : 'none';
+  if (i.beforeFieldGoal && s.running && left < 5) return 'offense';
+  if (m < 0 && s.running && left < 40 && spikeOrKneel(i) !== 'spike') return 'offense';
+  return 'none';
+}
+
+/** Intentional safety: leading by 3+ with under 0:20, punting from inside your own 5. */
+export function intentionalSafety(i: DecideInput): boolean {
+  const { s } = i;
+  return s.quarter >= 4 && marginOf(s, i.side) >= 3 && halfLeft(s) < 20 && s.down === 4 && s.spot <= 5;
+}
+
+/** Garbage time: the fourth quarter with the game decided (WP above 0.98 or below 0.02): play calls lean to runs and safe plays. */
+export function garbageTime(s: GameState, side: Side): boolean {
+  if (s.quarter < 4) return false;
+  const w = winProbability(s, side);
+  return w > 0.98 || w < 0.02;
+}
