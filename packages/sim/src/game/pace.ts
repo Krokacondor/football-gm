@@ -1,0 +1,18 @@
+/** What fills the broadcast between two snaps (spec §6, §12): the viewer shows these, the game clock is separate. */
+export type GapKind = 'huddle' | 'hurry' | 'spike' | 'kneel' | 'timeout' | 'change' | 'score' | 'quarter' | 'half' | 'twoMinute';
+
+/**
+ * Broadcast seconds before the next snap. A huddle is a pause on the end of the play, then a cut; hurry-up and the race to spike
+ * are shown, so they last as long as the furthest player's run back to the ball (`travel` yards) — at a jog (6 yd/s) or a sprint (8 yd/s).
+ */
+export function gapSeconds(kind: GapKind, travel: number): number {
+  switch (kind) {
+    case 'huddle': return 1.5;
+    case 'hurry': return Math.min(5, Math.max(0, travel) / 6 + 0.5);
+    case 'spike': return Math.min(5, Math.max(0, travel) / 8 + 0.4);
+    case 'kneel': return 0.8;
+    case 'timeout': case 'twoMinute': case 'change': return 1.5;
+    case 'score': case 'quarter': return 2;
+    case 'half': return 3;
+  }
+}

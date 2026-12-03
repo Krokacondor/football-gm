@@ -1,11 +1,14 @@
 import type { Position } from '@fgm/core';
 import type { TeamColors } from '@fgm/people';
 import type { Check } from './checks.js';
+import type { GapKind } from './game/pace.js';
 import type { PlayEnd, PlayResult } from './play.js';
 
 export interface TeamMeta { id: string; city: string; nickname: string; abbreviation: string; colors: TeamColors }
 export interface ActorMeta { id: string; playerId: string; name: string; pos: Position; side: 'home' | 'away' }
-export type PlayKind = 'play' | 'abstractPunt';
+export type PlayKind = 'play' | 'abstractPunt' | 'special' | 'marker';
+export type PlayPhase = 'scrimmage' | 'kickoff' | 'punt' | 'fieldGoal' | 'try' | 'kneel' | 'spike';
+export type ScoreKind = 'touchdown' | 'fieldGoal' | 'extraPoint' | 'twoPoint' | 'safety' | 'defensiveTwo';
 /** One timed play. Coordinates are absolute: x = yards from the HOME team's goal line (−10..110), y lateral. */
 export interface PlayRecord {
   index: number; kind: PlayKind; startT: number; duration: number; t0: number;
@@ -19,8 +22,15 @@ export interface PlayRecord {
   checks: Check[];
   result: PlayEnd | 'abstractPunt'; yards: number; summary: string;
   scoreBefore: { home: number; away: number }; scoreAfter: { home: number; away: number }; drive: number;
+  /** The broadcast gap after this record, before the next snap (broadcast seconds, not game time). Recordings from before format 2 may lack it. */
+  gap?: { kind: GapKind; seconds: number };
+  // Format 2 (full games) only:
+  quarter?: number; clockBefore?: number; clockAfter?: number; timeouts?: { home: number; away: number }; phase?: PlayPhase;
+  flags?: { foul: string; side: 'home' | 'away'; player: string; accepted: boolean }[];
+  /** Points this record put on the board, and for whom. */
+  score?: { side: 'home' | 'away'; kind: ScoreKind };
 }
-export interface Recording { format: 1; engineVersion: string; seed: number; league: { seed: number; teamCount: number }; home: TeamMeta; away: TeamMeta; plays: PlayRecord[] }
+export interface Recording { format: 1 | 2; engineVersion: string; seed: number; league: { seed: number; teamCount: number }; home: TeamMeta; away: TeamMeta; plays: PlayRecord[] }
 
 export const SCALE = 20, HZ = 10;
 const SUB = 3; // engine runs at 30 Hz; keep every third frame
@@ -46,7 +56,7 @@ export function encodePlay(r: PlayResult, c: EncodeCtx): PlayRecord {
     hz: HZ, frames,
     events: r.events.map(e => ({ t: e.t, kind: e.kind, actor: e.actor ? index.get(e.actor) : undefined })),
     checks: r.checks, result: r.outcome.end, yards: r.outcome.yards, summary: c.summary,
-    scoreBefore: c.scoreBefore, scoreAfter: c.scoreBefore, drive: c.drive,
+    scoreBefore: c.scoreBefore, scoreAfter: c.scoreBefore, drive: c.drive, gap: { kind: 'huddle', seconds: 1.5 },
   };
 }
 

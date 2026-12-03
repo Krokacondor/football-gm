@@ -5,6 +5,7 @@ import { buildGamePlan, type GamePlan } from './books/gameplan.js';
 import { generatePlaybook } from './books/playbook.js';
 import { scoutFromCoach } from './books/scout.js';
 import { ENGINE_VERSION } from './constants.js';
+import { gapSeconds } from './game/pace.js';
 import { LIBRARY } from './playbook/library/index.js';
 import { situationOf } from './playbook/situations.js';
 import type { Library } from './playbook/schema.js';
@@ -30,7 +31,7 @@ const ordinal = (n: number) => ['1st', '2nd', '3rd', '4th'][n - 1] ?? `${n}th`;
 const spotText = (x: number) => (x === 50 ? 'midfield' : x < 50 ? `own ${x}` : `opponent ${100 - x}`);
 const HASH = 3.08;
 
-function describe(r: PlayResult, names: ReadonlyMap<string, string>, playName: string): string {
+export function describe(r: PlayResult, names: ReadonlyMap<string, string>, playName: string): string {
   const n = (id?: string) => (id ? names.get(id) ?? id : 'someone'), o = r.outcome, y = o.yards;
   const yd = (v: number) => `${Math.abs(v)} yard${Math.abs(v) === 1 ? '' : 's'}`;
   const gain = y === 0 ? 'no gain' : y > 0 ? yd(y) : `a loss of ${yd(y)}`;
@@ -54,7 +55,7 @@ function describe(r: PlayResult, names: ReadonlyMap<string, string>, playName: s
 export function turnoverSpot(out: Pick<PlayOutcome, 'end' | 'spotX'> & { returnSpot?: number }): number { return out.returnSpot ?? (out.spotX >= 100 ? 20 : 100 - out.spotX); }
 
 export function simulateScrimmage(o: ScrimmageOptions): Recording {
-  const lib = o.library ?? LIBRARY, gap = o.gapSeconds ?? 8, rng = createRng(o.seed);
+  const lib = o.library ?? LIBRARY, gap = o.gapSeconds ?? gapSeconds('huddle', 0), rng = createRng(o.seed);
   const team = (id: string) => o.league.teams.find(t => t.id === id)!;
   const home = team(o.homeId), away = team(o.awayId);
   const coach = (t: Team, role: 'OC' | 'DC') => o.league.coaches.find(c => c.id === t.coachIds[role])!;
@@ -68,14 +69,14 @@ export function simulateScrimmage(o: ScrimmageOptions): Recording {
   const newDrive = (side: 'home' | 'away', spot: number) => { offense = side; losX = spot; down = 1; distance = Math.min(10, 100 - spot); losY = 0; playsInDrive = 0; drive = drivesStarted++; for (const [k, v] of fatigue) fatigue.set(k, v * 0.6); };
   const other = (s: 'home' | 'away') => (s === 'home' ? 'away' : 'home') as 'home' | 'away';
   newDrive('home', 25);
-  const push = (p: PlayRecord) => { plays.push(p); startT += p.duration + gap; };
+  const push = (p: PlayRecord) => { p.gap = { kind: 'huddle', seconds: gap }; plays.push(p); startT += p.duration + gap; };
   const abstractPunt = (why: string) => {
     const land = losX + 40, recv = land >= 100 ? 20 : 100 - land;
     const absLos = offense === 'home' ? losX : 100 - losX;
     push({ index: plays.length, kind: 'abstractPunt', startT, duration: 3, t0: 0, offense, down, distance, losX: absLos, firstDownX: absLos, offenseCall: { id: 'punt', name: 'Punt' },
       defenseCall: { id: 'return', name: 'Return' }, actors: [], hz: HZ, frames: [], events: [], checks: [], result: 'abstractPunt', yards: 0,
       summary: `${ordinal(down)} & ${distance} at ${spotText(losX)}: ${why}. Abstract punt (stand-in until special teams): ball to the receiving team's ${recv}.`,
-      scoreBefore: { ...score }, scoreAfter: { ...score }, drive });
+      scoreBefore: { ...score }, scoreAfter: { ...score }, drive, gap: { kind: 'huddle', seconds: gap } });
     return recv;
   };
 
