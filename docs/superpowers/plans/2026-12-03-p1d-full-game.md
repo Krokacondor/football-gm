@@ -51,7 +51,7 @@ D2 is written when this lands. Plan E (calibration) follows D2.
   - Recordings are divided into timed plays.
   - The viewer draws only.
 - **Time between plays stays short [Owner, 2026-12-03].** Viewers should not sit through dead time:
-  - After a normal huddle the broadcast jumps straight to the next play's formation.
+  - After a normal huddle the picture pauses about 1.5 s (breathing room), then jumps straight to the next play's formation.
   - Hurry-up and spikes are shown, with players racing to the line, because the urgency is the point.
   - Breaks (score, change of possession, timeout, quarter, half) are short cards.
   - A full broadcast therefore lasts about 15–30 minutes, not the 45 the spec first assumed. §6 is updated to match.
@@ -816,7 +816,7 @@ test('a 50/50 coach asked to run becomes about 55/45', () => { expect(leanShift(
   - `PlayKind` gains `'special'` and `'marker'`. Markers are zero-frame records for a quarter end, halftime, the two-minute warning and timeouts, with a summary.
   - `type GapKind = 'huddle'|'hurry'|'spike'|'kneel'|'timeout'|'change'|'score'|'quarter'|'half'|'twoMinute'`.
   - `gapSeconds(kind: GapKind, travel: number): number` (`pace.ts`). Exact values, in broadcast seconds:
-    - huddle 0.6 (a cut)
+    - huddle 1.5 (a pause on the end of the play, then a cut)
     - hurry: the time for the furthest player to jog to his spot at 6 yd/s, plus 0.5, capped at 5
     - spike: the same at a sprint (8 yd/s), plus 0.4 to set and spike, capped at 5
     - kneel 0.8
@@ -853,7 +853,7 @@ test('deterministic, and runs in under 10 seconds', () => {
 });
 test('broadcast is short (15–30 minutes), huddles are cuts, and gap kinds follow the clock', () => {
   const g = simulateGame(opts(4)), mins = totalDuration(g) / 60; expect(mins).toBeGreaterThan(15); expect(mins).toBeLessThan(30);
-  for (const p of g.plays.filter(p => p.gap.kind === 'huddle')) expect(p.gap.seconds).toBeLessThanOrEqual(0.6);
+  for (const p of g.plays.filter(p => p.gap.kind === 'huddle')) { expect(p.gap.seconds).toBeGreaterThanOrEqual(1); expect(p.gap.seconds).toBeLessThanOrEqual(2); }
   for (const p of g.plays.filter(p => p.gap.kind === 'hurry' || p.gap.kind === 'spike')) { expect(p.gap.seconds).toBeGreaterThan(1); expect(p.gap.seconds).toBeLessThanOrEqual(5); }
   const late = g.plays.filter(p => p.quarter === 4 && p.clockBefore < 120 && p.phase === 'scrimmage');
   if (late.some(p => g.decisions.some(d => d.kind === 'tempo' && d.note.includes('hurry')))) expect(late.some(p => p.gap.kind === 'hurry')).toBe(true);
@@ -929,7 +929,7 @@ test('a 16-team league plays two full weeks with no errors; books change only wi
 - Produces:
   - **`scoreboardAt`** gains `quarter`, `clock` (shown as `m:ss`) and `timeouts`. During a play the clock runs down smoothly from `clockBefore` to `clockAfter`.
   - **Gaps by kind** (`positionsAt`):
-    - `huddle`: a cut. A quick fade (≤ 0.6 s) straight into the next formation, already set. Nobody walks.
+    - `huddle`: a pause, then a cut. The end-of-play picture holds still for the gap (1.5 s), then the next formation appears already set. Nobody walks.
     - `hurry`: everyone jogs straight to their spots at 6 yd/s and the snap follows as soon as the last player sets.
     - `spike`: the offense sprints to the line at 8 yd/s, the QB takes the snap and throws the ball into the ground.
     - `kneel`: a cut to the victory formation.
@@ -945,12 +945,14 @@ test('scoreboard shows quarter, clock and timeouts, and the clock runs during a 
   const a = scoreboardAt(g, p.startT + 0.1), b = scoreboardAt(g, p.startT + p.duration - 0.1);
   expect(a.quarter).toBe(p.quarter); expect(a.clock).toBeGreaterThan(b.clock); expect(b.clock).toBeGreaterThanOrEqual(p.clockAfter);
 });
-test('after a huddle the next formation is already set: no walking', () => {
+test('after a huddle the picture pauses 1–2 s, then the next formation is already set: no walking', () => {
   const g = fixtureGame(), h = g.plays.findIndex((p, i) => p.gap.kind === 'huddle' && g.plays[i + 1]?.frames.length);
-  const end = g.plays[h].startT + g.plays[h].duration, next = g.plays[h + 1];
-  expect(next.startT - end).toBeLessThanOrEqual(0.6 + 1e-6);
-  const v = positionsAt(g, end + 0.59), f0 = decodeFrame(next.frames[0]);
-  for (let k = 0; k < 44; k++) expect(Math.abs(v.pos[k] - f0.pos[k])).toBeLessThan(0.01);
+  const end = g.plays[h].startT + g.plays[h].duration, next = g.plays[h + 1], gap = next.startT - end;
+  expect(gap).toBeGreaterThanOrEqual(1); expect(gap).toBeLessThanOrEqual(2);
+  const held = positionsAt(g, end + gap / 2), last = decodeFrame(g.plays[h].frames.at(-1)!);
+  for (let k = 0; k < 44; k++) expect(Math.abs(held.pos[k] - last.pos[k])).toBeLessThan(0.01);
+  const cut = positionsAt(g, next.startT - 0.01), f0 = decodeFrame(next.frames[0]);
+  for (let k = 0; k < 44; k++) expect(Math.abs(cut.pos[k] - f0.pos[k])).toBeLessThan(0.01);
 });
 test('hurry-up and spike gaps show players racing to the line, never faster than their sprint', () => {
   const g = fixtureGame(), k = g.plays.findIndex(p => p.gap.kind === 'hurry' || p.gap.kind === 'spike');
@@ -971,7 +973,7 @@ test('hurry-up and spike gaps show players racing to the line, never faster than
   2. With Playwright, check each of these:
      - the scoreboard shows the quarter, clock and timeouts
      - a kickoff, a punt and a field goal render with an arc
-     - after a huddle the next play appears at once, with no walking
+     - after a huddle the picture pauses about 1.5 s, then the next play appears already set, with no walking
      - a late-game hurry-up or spike shows players racing to the line
      - a flag marker appears on a penalty
      - the halftime card shows
@@ -1002,4 +1004,4 @@ test('hurry-up and spike gaps show players racing to the line, never faster than
   - Plan E: calibration
 - **The owner's notes on time between plays:**
   - The game clock drives which kind of gap it is: Tasks 10 and 12.
-  - The broadcast keeps it fast: huddles are cuts, hurry-up and spikes are shown at speed, and breaks are short cards: Tasks 12 and 14.
+  - The broadcast keeps it fast: a huddle is a 1.5 s pause then a cut, hurry-up and spikes are shown at speed, and breaks are short cards: Tasks 12 and 14.
