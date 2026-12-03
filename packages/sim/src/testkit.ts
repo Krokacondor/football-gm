@@ -145,3 +145,15 @@ export function meanJaccard(books: { playIds: string[] }[]): number {
   }
   return sum / Math.max(1, n);
 }
+
+import type { Coach } from '@fgm/people';
+import type { OpponentScout } from './books/scout.js';
+/** Test helper: a neutral opponent scout with overrides on either side's rates. */
+export function scout(o: Partial<OpponentScout['offense'] & OpponentScout['defense']> = {}): OpponentScout {
+  return { offense: { passRate: o.passRate ?? 0.58, deepRate: o.deepRate ?? 0.15, screenRate: o.screenRate ?? 0.08, personnel: o.personnel ?? { '11': 0.6, '12': 0.25, '21': 0.15 } },
+    defense: { blitzRate: o.blitzRate ?? 0.25, manRate: o.manRate ?? 0.45, lightBoxRate: o.lightBoxRate ?? 0.5 } };
+}
+/** Test helper: the coach with a different flexibility. */
+export const withFlex = (c: Coach, flexibility: number): Coach => ({ ...c, personality: { ...c.personality, flexibility } });
+/** Test helper: every tight end on the roster rated 30 across the board. */
+export const withWeakTEs = (t: Team): Team => ({ ...t, players: t.players.map(p => (p.position === 'TE' ? { ...p, ratings: Object.fromEntries(Object.keys(p.ratings).map(k => [k, 30])) as Ratings } : p)) });
