@@ -122,3 +122,26 @@ export function bootSideOk(r: PlayResult): boolean {
   const f = frameAt(r, th.t), y = f.pos[2 * idx(r, 'O:QB') + 1], fake = Math.sign((r.actors.find(a => a.id === 'O:QB')!.mem.fakeSign as number) ?? 1);
   return Math.abs(y) >= 5 && Math.sign(y) === -fake;
 }
+
+import { LIBRARY } from './playbook/library/index.js';
+import type { DefenseCall } from './playbook/schema.js';
+const offById = new Map(LIBRARY.offense.map(p => [p.id, p])), defById = new Map(LIBRARY.defense.map(d => [d.id, d]));
+/** Library lookups by id (throw on unknown ids). */
+export const byId = (id: string): OffensePlay => { const p = offById.get(id); if (!p) throw new Error(`no play ${id}`); return p; };
+export const dById = (id: string): DefenseCall => { const d = defById.get(id); if (!d) throw new Error(`no call ${id}`); return d; };
+/** Pearson correlation of two equal-length series. */
+export function pearson(a: number[], b: number[]): number {
+  const n = a.length, ma = a.reduce((x, y) => x + y, 0) / n, mb = b.reduce((x, y) => x + y, 0) / n;
+  let sab = 0, saa = 0, sbb = 0;
+  for (let i = 0; i < n; i++) { sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) ** 2; sbb += (b[i] - mb) ** 2; }
+  return sab / Math.sqrt(saa * sbb || 1);
+}
+/** Mean pairwise Jaccard overlap of the books' play sets. */
+export function meanJaccard(books: { playIds: string[] }[]): number {
+  let sum = 0, n = 0;
+  for (let i = 0; i < books.length; i++) for (let j = i + 1; j < books.length; j++) {
+    const a = new Set(books[i].playIds), inter = books[j].playIds.filter(x => a.has(x)).length;
+    sum += inter / (a.size + books[j].playIds.length - inter); n++;
+  }
+  return sum / Math.max(1, n);
+}

@@ -28,3 +28,5 @@ export * from './calls.js';
 export * from './scrimmage.js';
 export * from './stats.js';
 export * from './smoke.js';
+export * from './books/taste.js';
+export * from './books/playbook.js';
