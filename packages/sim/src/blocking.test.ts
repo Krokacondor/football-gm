@@ -5,7 +5,8 @@ import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
 import { CORE_LIBRARY, frontOf } from './playbook/core.js';
 import { protectionRules, rushersFor } from './rules/protection.js';
 import { runBlockRules } from './rules/runblock.js';
-import { actorWith, alignedWorld } from './testkit.js';
+import { actorWith, alignedWorld, range, runOn } from './testkit.js';
+import { LIBRARY } from './playbook/library/index.js';
 import type { Alignment } from './playbook/align.js';
 import type { RunConcept } from './playbook/schema.js';
 
@@ -87,3 +88,18 @@ test('trap: one guard pulls to the first lineman past the center and nobody else
 test('iso: the fullback leads on a linebacker that no lineman takes', () => { const b = rules('iso', 1.8), fb = b.find(x => x.blocker === 'FB')!; expect(fb.kind).toBe('lead'); expect(b.filter(x => x.target === fb.target)).toHaveLength(1); });
 test('duo makes at least two double teams against a four-man line', () => { expect(rules('duo', 0.5).filter(x => x.kind === 'double').length).toBeGreaterThanOrEqual(4); expect(rules('duo', 0.5).every(x => Math.abs(x.dir?.[1] ?? 0) <= 0.3 || !OL.includes(x.blocker))).toBe(true); });
 test('sneak: every lineman fires straight ahead', () => { for (const x of rules('sneak', 0.3).filter(x => OL.includes(x.blocker))) { expect(x.dir![0]).toBeGreaterThanOrEqual(0.9); expect(Math.abs(x.dir![1])).toBeLessThanOrEqual(0.2); } });
+
+test('max protection: every eligible player without a route picks up a rusher (plan D fix)', () => {
+  const lib = LIBRARY, p = lib.offense.find(x => x.id === 'i-off-strong/max-sluggo')!, d = lib.defense.find(x => x.id === '34-odd/zero-max')!;
+  const f = lib.formations.find(x => x.id === p.formationId)!, off = alignOffense(f, 0), ranks = receiverRanks(off, 0);
+  const front = frontOf(lib, d), def = alignDefense(front, d, off, ranks, 0), rush = rushersFor(d, front, def, 0);
+  const a = protectionRules(p, off, def, rush);
+  expect(rush.length).toBe(7);
+  for (const r of rush) expect(a.some(b => b.target === r && b.kind === 'pass'), r).toBe(true);
+  const stayIn = off.filter(o => !['QB', 'LT', 'LG', 'C', 'RG', 'RT'].includes(o.slot) && !p.routes?.[o.slot]).map(o => o.slot);
+  for (const s of stayIn) expect(a.some(b => b.blocker === s)).toBe(true);
+});
+test('max protection holds up far better than before against a seven-man rush', () => {
+  const rs = range(100).map(s => runOn(LIBRARY, 'i-off-strong/max-sluggo', '34-odd/zero-max', s));
+  expect(rs.filter(r => r.outcome.end === 'sack').length / rs.length).toBeLessThan(0.5);
+}, 120000);

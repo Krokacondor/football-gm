@@ -56,11 +56,16 @@ export function protectionRules(play: OffensePlay, off: Alignment[], def: Alignm
     if (i > 0 && j > 0 && pick[i][j]) { out.push({ blocker: line[i - 1].slot, kind: 'pass', target: rush[j - 1].slot }); taken.add(rush[j - 1].slot); i--; j--; }
     else if (i > 0 && cost[i][j] === cost[i - 1][j]) i--; else j--;
   }
-  const free = rush.filter(r => !taken.has(r.slot));
+  // Extra protectors: every eligible player without a route stays in and takes the nearest free rusher;
+  // then (plan B) the back gives up his route to pick up one more if a rusher is still free.
+  const stayIn = off.filter(a => a.slot !== 'QB' && !OL.includes(a.slot) && !play.routes?.[a.slot]);
   const back = off.find(a => a.slot === 'RB') ?? off.find(a => a.slot === 'FB');
-  if (free.length > 0 && back) {
-    const r = free.sort((a, b) => Math.abs(a.y - back.y) - Math.abs(b.y - back.y))[0];
-    out.push({ blocker: back.slot, kind: 'pass', target: r.slot }); taken.add(r.slot);
+  const protectors = [...stayIn, ...(back && !stayIn.includes(back) ? [back] : [])];
+  for (const pr of protectors) {
+    const free = rush.filter(r => !taken.has(r.slot));
+    if (!free.length) { if (stayIn.includes(pr)) out.push({ blocker: pr.slot, kind: 'help', target: rush.sort((a, b) => Math.abs(a.y - pr.y) - Math.abs(b.y - pr.y))[0]?.slot }); continue; }
+    const r = free.sort((a, b) => Math.abs(a.y - pr.y) - Math.abs(b.y - pr.y))[0];
+    out.push({ blocker: pr.slot, kind: 'pass', target: r.slot }); taken.add(r.slot);
   }
   for (const l of line) if (!out.some(b => b.blocker === l.slot)) {
     const near = rush.filter(r => taken.has(r.slot)).sort((a, b) => Math.abs(a.y - l.y) - Math.abs(b.y - l.y))[0];
