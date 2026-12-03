@@ -11,6 +11,7 @@ export * from './playbook/situations.js';
 export * from './playbook/library/fronts.js';
 export * from './playbook/library/build.js';
 export * from './playbook/library/index.js';
+export * from './playbook/library/calls.js';
 export type { Role } from './playbook/library/concepts.js';
 export * from './checks.js';
 export * from './engine.js';

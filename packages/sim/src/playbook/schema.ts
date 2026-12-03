@@ -1,6 +1,6 @@
 import type { RouteName } from './routes.js';
 import { ROUTE_NAMES } from './routes.js';
-import { BEATS, OFF_SITUATIONS, type Beat, type OffSituation } from './situations.js';
+import { BEATS, DEF_SITUATIONS, OFF_SITUATIONS, type Beat, type DefSituation, type OffSituation } from './situations.js';
 
 /** Local coords: offense attacks +x, LOS x = 0, ball at y = 0 before hash shift. Strong side drawn to the right (+y). */
 export type Personnel = '10' | '11' | '12' | '13' | '21' | '22' | '23' | '01' | '00';
@@ -71,6 +71,9 @@ export interface DefenseCall {
   /** One free linebacker spies the quarterback. */
   spy?: boolean;
   family: 'coverage' | 'pressure';
+  /** Library metadata (plan C): what the call is built to stop and the situations it fits. */
+  stops?: ('run' | 'quick' | 'deep' | 'screen' | 'shortYardage' | 'playAction')[];
+  fits?: DefSituation[];
   tags: ('blitz' | 'man' | 'zone')[];
 }
 export interface Library { formations: Formation[]; offense: OffensePlay[]; fronts: Front[]; defense: DefenseCall[] }
@@ -118,6 +121,7 @@ export function validateLibrary(lib: Library): string[] {
     for (const s of fr.group === 'goalLine' ? ['CB1', 'CB2', 'FS'] : ['CB1', 'CB2', 'FS', 'SS']) if (!fr.slots.some(x => x.slot === s)) errs.push(`front ${fr.id}: missing ${s}`);
   }
   for (const d of lib.defense) {
+    for (const x of d.fits ?? []) if (!(DEF_SITUATIONS as readonly string[]).includes(x)) errs.push(`call ${d.id}: unknown fit ${x}`);
     if (!lib.fronts.some(f => f.id === d.frontId)) errs.push(`call ${d.id}: unknown front ${d.frontId}`);
     for (const b of d.blitzers) if (!BLITZ_TOKENS.includes(b)) errs.push(`call ${d.id}: unknown rusher token ${b}`);
     if (d.rush < 3 || d.rush > 7) errs.push(`call ${d.id}: rusher count ${d.rush} out of range`);

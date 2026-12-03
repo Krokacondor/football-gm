@@ -1,5 +1,5 @@
 import { ROUTE_DEPTH, type RouteName } from './routes.js';
-import type { Formation, OffensePlay, RunConcept } from './schema.js';
+import type { DefenseCall, Formation, Front, OffensePlay, RunConcept } from './schema.js';
 
 export const OFF_SITUATIONS = ['firstDown', 'secondLong', 'secondShort', 'thirdLong', 'thirdMedium', 'thirdShort', 'redZone', 'goalLine', 'backedUp', 'twoMinute'] as const;
 export type OffSituation = typeof OFF_SITUATIONS[number];
@@ -44,4 +44,20 @@ export function offenseFits(p: OffensePlay, f: Formation): OffSituation[] {
   if ((run && !['toss', 'counter'].includes(scheme(p)!)) || is(p, 'quick') || (is(p, 'playAction') && f.under)) out.push('backedUp');
   if (is(p, 'quick', 'dropback', 'vertical', 'screen', 'max') && ['10', '11', '01', '00'].includes(f.personnel)) out.push('twoMinute');
   return out;
+}
+
+/** The situations a defensive call fits (plan C table). */
+export function defenseFits(c: DefenseCall, f: Front): DefSituation[] {
+  const out: DefSituation[] = [], g = f.group;
+  if ((g === 'base' || g === 'nickel') && c.rush <= 5) out.push('base');
+  if (g === 'nickel' || g === 'dime') out.push('passDown');
+  if (g === 'base' || g === 'goalLine') out.push('shortYardage');
+  if (['c0', 'c1', 'c2man', 'c4', 'c6', 'tampa2'].includes(c.shell)) out.push('redZone');
+  if (g === 'goalLine' || (g === 'base' && (c.shell === 'c0' || c.shell === 'c1'))) out.push('goalLine');
+  if (['c2', 'c3', 'c4', 'c6', 'tampa2'].includes(c.shell) && c.rush <= 4) out.push('twoMinute');
+  return out;
+}
+/** Which offensive personnel a front is built to face. */
+export function personnelAnswer(f: Front): ('heavy' | 'regular' | 'light')[] {
+  return f.group === 'base' ? ['heavy', 'regular'] : f.group === 'nickel' ? ['regular', 'light'] : f.group === 'dime' ? ['light'] : ['heavy'];
 }
