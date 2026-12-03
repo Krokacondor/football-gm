@@ -157,3 +157,7 @@ export function scout(o: Partial<OpponentScout['offense'] & OpponentScout['defen
 export const withFlex = (c: Coach, flexibility: number): Coach => ({ ...c, personality: { ...c.personality, flexibility } });
 /** Test helper: every tight end on the roster rated 30 across the board. */
 export const withWeakTEs = (t: Team): Team => ({ ...t, players: t.players.map(p => (p.position === 'TE' ? { ...p, ratings: Object.fromEntries(Object.keys(p.ratings).map(k => [k, 30])) as Ratings } : p)) });
+
+/** Share of xs for which pred holds. */
+export const frac = <T>(xs: T[], pred: (x: T) => boolean): number => (xs.length ? xs.filter(pred).length / xs.length : 0);
+export const mean = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);

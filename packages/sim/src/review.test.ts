@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import { generateLeague } from '@fgm/people';
-import { recoverFumble } from './contact.js';
-import { miniWorld } from './engine.js';
+import { looseBallSystem, startLoose } from './ball.js';
+import { go } from './brains/common.js';
+import { miniWorld, stepWorld } from './engine.js';
 import { CORE_LIBRARY } from './playbook/core.js';
 import { buildWorld, simulatePlay } from './play.js';
 import { turnoverSpot } from './scrimmage.js';
@@ -34,7 +35,10 @@ test('fumbles are recovered by either side, not almost always the defense', () =
     const c = actorWith({}, [], { slot: 'RB', pos: 'RB', x: 5, y: 0 }), t = actorWith({}, [], { side: 'D', slot: 'MLB', pos: 'LB', x: 5.8, y: 0 });
     const o1 = actorWith({}, [], { slot: 'C', pos: 'C', x: 4, y: 1.5 }), d1 = actorWith({}, [], { side: 'D', slot: 'SS', pos: 'S', x: 6.5, y: -1.5 });
     const w = miniWorld({ actors: [c, t, o1, d1], seed: s });
-    if (recoverFumble(w, c, t).side === 'O') offense++;
+    w.looseBrain = (self, ww) => go(self, ww, ww.ball.x, ww.ball.y, { arrive: false }); w.systems.push(looseBallSystem);
+    t.mem.wrapping = c.id; startLoose(w, c); c.mem.wrap = w.t;
+    while (w.ball.mode === 'loose' && w.t < 4) stepWorld(w);
+    if (w.ball.holder?.side === 'O') offense++;
   }
   expect(offense / N).toBeGreaterThan(0.3); expect(offense / N).toBeLessThan(0.7);
 });

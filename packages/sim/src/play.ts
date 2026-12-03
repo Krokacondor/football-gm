@@ -28,6 +28,14 @@ export type PlayEnd = 'tackle' | 'outOfBounds' | 'touchdown' | 'incomplete' | 'i
 export interface PlayOutcome {
   end: PlayEnd; yards: number; spotX: number; possessionChange: boolean;
   ballCarrier?: string; passer?: string; target?: string; tackler?: string;
+  /** Who scored, when someone did (a defensive touchdown after a turnover is 'defense'). */
+  scoredBy?: 'offense' | 'defense';
+  /** The offense's carrier was downed in (or ran out the back of) his own end zone. */
+  safety?: boolean;
+  /** After a change of possession: the new offense's yard line. */
+  returnSpot?: number;
+  /** An interception downed in the end zone. */
+  touchback?: boolean;
   stats: { rushAtt?: string; passAtt?: string; completion?: boolean; sack?: boolean; int?: string; fumbleLost?: boolean; passYards?: number };
 }
 export interface PlayResult {
@@ -83,24 +91,35 @@ function outcomeOf(w: World, i: PlayInput): PlayOutcome {
   if (thrown) stats.passAtt = qb.playerId;
   const target = w.shared.target ? w.byId.get(w.shared.target as string) : undefined;
   let yards = 0, possessionChange = false, endX = 0;
+  let scoredBy: PlayOutcome['scoredBy'], safety = false, returnSpot: number | undefined, touchback = false;
+  const turnoverKind = w.shared.turnoverKind as 'interception' | 'fumble' | undefined;
+  const defHolder = c && c.side === 'D' ? c : end === 'interception' ? w.ball.holder : null;
   if (end === 'incomplete' || end === 'throwaway') { yards = 0; endX = 0; }
-  else if (end === 'interception') {
-    const d = w.ball.holder!; possessionChange = true; endX = d.x; stats.int = d.playerId; yards = 0;
+  else if (defHolder) {
+    // Change of possession: the defense has the ball where its returner went down (offense coordinates).
+    possessionChange = true; endX = defHolder.x;
+    if (turnoverKind === 'interception') stats.int = defHolder.playerId; else stats.fumbleLost = true;
+    const raw = i.losX + defHolder.x;
+    if (end === 'touchdown') { scoredBy = 'defense'; returnSpot = undefined; }
+    else if (defHolder.mem.touchback || raw >= 100) { touchback = true; returnSpot = 20; }
+    else returnSpot = Math.max(1, Math.min(99, Math.round(100 - raw)));
   } else {
     const holder = c ?? qb;
     endX = end === 'touchdown' ? 100 - i.losX : holder.x;
     yards = Math.round(endX);
     if (end === 'sack' || (end === 'timeout' && !c)) { stats.sack = true; stats.passAtt = undefined; }
     if (c && c.side === 'O' && w.events.some(e => e.kind === 'catch')) { stats.completion = true; stats.passYards = yards; }
-    if (end === 'fumble') { possessionChange = true; stats.fumbleLost = true; }
+    if (end === 'touchdown') scoredBy = 'offense';
+    else if (i.losX + holder.x <= 0) safety = true;
   }
-  const finalEnd: PlayEnd = end === 'timeout' ? (c ? 'tackle' : 'sack') : end;
+  const finalEnd: PlayEnd = defHolder && end !== 'touchdown' ? (turnoverKind ?? 'fumble') : end === 'timeout' ? (c ? 'tackle' : 'sack') : end;
   const raw = Math.round(i.losX + endX);
-  const spotX = finalEnd === 'touchdown' || (finalEnd === 'interception' && raw >= 100) ? 100 : Math.max(1, Math.min(99, raw));
-  if (finalEnd !== 'touchdown' && finalEnd !== 'incomplete' && finalEnd !== 'throwaway' && finalEnd !== 'interception') yards = spotX - i.losX;
+  const spotX = finalEnd === 'touchdown' && !defHolder ? 100 : safety ? Math.min(0, raw) : (finalEnd === 'interception' && raw >= 100) ? 100 : Math.max(1, Math.min(99, raw));
+  if (!defHolder && !safety && finalEnd !== 'touchdown' && finalEnd !== 'incomplete' && finalEnd !== 'throwaway') yards = spotX - i.losX;
+  if (safety) yards = Math.round(raw) - i.losX;
   const tackler = c?.mem.tackler as string | undefined;
   return { end: finalEnd, yards, spotX, possessionChange, ballCarrier: c?.playerId, passer: threw ? qb.playerId : undefined, target: target?.playerId,
-    tackler: tackler ? w.byId.get(tackler)?.playerId : undefined, stats };
+    tackler: tackler ? w.byId.get(tackler)?.playerId : undefined, stats, scoredBy, safety: safety || undefined, returnSpot, touchback: touchback || undefined };
 }
 
 export function simulatePlay(input: PlayInput): PlayResult {

@@ -51,7 +51,7 @@ function describe(r: PlayResult, names: ReadonlyMap<string, string>, playName: s
 }
 
 /** Where the other team takes over after a turnover: the spot, or a touchback for an end-zone interception. */
-export function turnoverSpot(out: Pick<PlayOutcome, 'end' | 'spotX'>): number { return out.spotX >= 100 ? 20 : 100 - out.spotX; }
+export function turnoverSpot(out: Pick<PlayOutcome, 'end' | 'spotX'> & { returnSpot?: number }): number { return out.returnSpot ?? (out.spotX >= 100 ? 20 : 100 - out.spotX); }
 
 export function simulateScrimmage(o: ScrimmageOptions): Recording {
   const lib = o.library ?? LIBRARY, gap = o.gapSeconds ?? 8, rng = createRng(o.seed);
@@ -81,7 +81,7 @@ export function simulateScrimmage(o: ScrimmageOptions): Recording {
 
   while (drivesStarted <= o.drivesEach * 2 && plays.length < 400) {
     const offTeam = offense === 'home' ? home : away, defTeam = offense === 'home' ? away : home;
-    let ended: 'score' | 'turnover' | 'punt' | null = null, nextSpot = 25;
+    let ended: 'score' | 'turnover' | 'punt' | null = null, nextSpot = 25, nextSideOf: 'home' | 'away' | undefined;
     if (down === 4 && !(distance <= 2 && losX > 45)) { nextSpot = abstractPunt('fourth down'); ended = 'punt'; }
     else if (playsInDrive >= 20) { nextSpot = abstractPunt('drive limit'); ended = 'punt'; }
     else {
@@ -96,8 +96,12 @@ export function simulateScrimmage(o: ScrimmageOptions): Recording {
       const rec = encodePlay(r, { index: plays.length, startT, offense, losX, down, distance, scoreBefore: before, drive, summary, names, dir: offense === 'home' ? 1 : -1 });
       rec.offenseCall = { id: oc.play.id, name: oc.play.name }; rec.defenseCall = { id: dc.id, name: dc.name };
       const out = r.outcome;
-      if (out.end === 'touchdown') { score[offense] += 7; ended = 'score'; }
+      let nextSide = other(offense);
+      if (out.scoredBy === 'defense') { score[other(offense)] += 7; ended = 'score'; nextSide = offense; }
+      else if (out.end === 'touchdown') { score[offense] += 7; ended = 'score'; }
+      else if (out.safety) { score[other(offense)] += 2; ended = 'punt'; nextSpot = 40; }
       else if (out.possessionChange) { ended = 'turnover'; nextSpot = turnoverSpot(out); }
+      if (ended) nextSideOf = nextSide;
       rec.scoreAfter = { ...score };
       push(rec);
       playsInDrive++;
@@ -112,7 +116,7 @@ export function simulateScrimmage(o: ScrimmageOptions): Recording {
     }
     if (ended) {
       if (drivesStarted >= o.drivesEach * 2) break;
-      newDrive(other(offense), ended === 'score' ? 25 : nextSpot);
+      newDrive(nextSideOf ?? other(offense), ended === 'score' ? 25 : nextSpot);
     }
   }
   return { format: 1, engineVersion: ENGINE_VERSION, seed: o.seed, league: { seed: o.league.seed, teamCount: o.league.teams.length }, home: meta(home), away: meta(away), plays };

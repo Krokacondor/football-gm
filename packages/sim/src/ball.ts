@@ -1,6 +1,7 @@
 import type { Rng } from '@fgm/core';
 import type { SituationTag } from '@fgm/people';
 import type { Actor } from './actors.js';
+import { startReturn } from './brains/returns.js';
 import { clamp } from './checks.js';
 import type { World } from './engine.js';
 import { effective, type RatingCtx } from './ratings.js';
@@ -48,13 +49,51 @@ export function resolveCatch(w: World): void {
   const contested = (near?.L ?? 99) < 1.9;
   w.log.add({ kind: 'catch', actors: contested ? [rec.id, near!.d.id] : [rec.id], inputs: { reach: Math.round(recDist * 10) / 10, defender: Math.round((near?.L ?? 99) * 10) / 10 },
     chance: p, ok: caught, outcome: pick ? `intercepted by ${near!.d.slot}` : caught ? `caught (${Math.round(p * 100)}% chance)` : contested ? `broken up (${Math.round(p * 100)}% chance)` : `dropped or off target (${Math.round(p * 100)}% chance)` });
-  if (pick) { w.ball.mode = 'held'; w.ball.holder = near!.d; w.events.push({ t: w.t, kind: 'interception', actor: near!.d.id }); endPlay(w, 'interception'); return; }
+  if (pick) {
+    const d = near!.d; w.events.push({ t: w.t, kind: 'interception', actor: d.id });
+    startReturn(w, d, 'interception');
+    // In his own end zone with pursuers close, the returner downs it for a touchback.
+    const goalX = (w.shared.goalX as number) ?? 1e9;
+    if (d.x >= goalX && Math.min(...w.actors.filter(a => a.side === 'O').map(a => Math.hypot(a.x - d.x, a.y - d.y))) < 5) { d.mem.touchback = true; endPlay(w, 'interception'); }
+    return;
+  }
   if (caught) {
     // Securing the catch costs speed; better after-catch players keep more of it.
     const keep = 0.5 + effective(rec, 'afterCatch', { tags }) / 300; rec.vx *= keep; rec.vy *= keep;
     w.ball.mode = 'held'; w.ball.holder = rec; w.carrier = rec; rec.mem.since = w.t; w.events.push({ t: w.t, kind: 'catch', actor: rec.id }); return;
   }
   w.ball.mode = 'dead'; w.events.push({ t: w.t, kind: 'incomplete', actor: rec.id }); endPlay(w, 'incomplete');
+}
+
+/** The ball comes out: it skids 3–6 yd in a seeded direction and is live until someone recovers it. */
+export function startLoose(w: World, from: Actor): void {
+  const a = w.rng.next() * Math.PI * 2, d = 3 + w.rng.next() * 3;
+  w.carrier = null; w.ball.mode = 'loose'; w.ball.holder = null; w.ball.flight = undefined;
+  w.shared.loose = { x0: from.x, y0: from.y, x1: from.x + Math.cos(a) * d, y1: from.y + Math.sin(a) * d, t0: w.t, fumbler: from.id };
+  // Whoever was wrapping the carrier goes to the ground with him for a moment.
+  for (const p of w.actors) { if (p.mem.wrapping === from.id) p.mem.grounded = w.t + 0.8; p.mem.wrapping = undefined; }
+  w.events.push({ t: w.t, kind: 'fumble', actor: from.id });
+}
+
+/** Loose-ball movement and recovery: once it settles, the nearest two within 1 yd contest it (ball skills / security, distance, noise). */
+export function looseBallSystem(w: World): void {
+  if (w.ball.mode !== 'loose' || w.dead) return;
+  const L = w.shared.loose as { x0: number; y0: number; x1: number; y1: number; t0: number; fumbler: string };
+  const u = Math.min(1, (w.t - L.t0) / 0.7);
+  w.ball.x = L.x0 + (L.x1 - L.x0) * u; w.ball.y = L.y0 + (L.y1 - L.y0) * u; w.ball.z = 0.2 + Math.abs(Math.sin(u * Math.PI * 3)) * 0.4 * (1 - u);
+  if (w.t - L.t0 < 0.35) return;
+  const forced = w.t - L.t0 > 2.5;
+  const cands = w.actors.filter(a => a.mem.wrap === undefined && (a.mem.grounded as number ?? 0) <= w.t && (a.id !== L.fumbler || w.t - L.t0 > 0.6)).map(a => ({ a, d: Math.hypot(a.x - w.ball.x, a.y - w.ball.y) }))
+    .filter(x => forced || x.d < 1).sort((p, q) => p.d - q.d).slice(0, 2);
+  if (!cands.length) return;
+  const ctx = { tags: w.tags };
+  const score = (x: { a: Actor; d: number }) => (x.a.side === 'D' ? effective(x.a, 'ballSkills', ctx) : effective(x.a, 'ballSecurity', ctx)) - 25 * x.d + w.rng.normal(0, 12);
+  const win = cands.length === 1 ? cands[0] : score(cands[0]) >= score(cands[1]) ? cands[0] : cands[1];
+  const r = win.a;
+  w.log.add({ kind: 'recovery', actors: cands.map(x => x.a.id), inputs: { distance: Math.round(win.d * 10) / 10 }, ok: r.side === 'O', outcome: `recovered by ${r.slot}` });
+  w.events.push({ t: w.t, kind: 'recovery', actor: r.id });
+  if (r.side === 'D') { startReturn(w, r, 'fumble'); return; }
+  w.ball.mode = 'held'; w.ball.holder = r; w.carrier = r; r.mem.since = w.t; r.mem.wrap = undefined; r.mem.sacked = undefined; r.mem.aim = undefined;
 }
 
 export function endPlay(w: World, why: string): void { if (!w.dead) { w.dead = why; w.deadAt = w.t; } }

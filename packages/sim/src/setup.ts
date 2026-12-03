@@ -1,4 +1,5 @@
-import { ballSystem } from './ball.js';
+import { ballSystem, looseBallSystem } from './ball.js';
+import { go } from './brains/common.js';
 import { passBlock, runBlock } from './brains/blocking.js';
 import { carrier, fakeBack, lbFit, pitchSystem, qbHandoff, rbToMesh } from './brains/carrier.js';
 import { attemptTackles, whistleSystem } from './contact.js';
@@ -69,6 +70,7 @@ export function setupPlay(w: World): void {
     for (const o of w.actors.filter(a => a.side === 'O')) w.brains.set(o.id, o.slot === 'QB' ? qbHandoff : o.slot === runner ? rbToMesh : runBlock);
     w.systems.push(pitchSystem);
   }
-  w.systems.push(ballSystem, attemptTackles, whistleSystem);
+  w.looseBrain = (self, ww) => go(self, ww, ww.ball.x, ww.ball.y, { arrive: false });
+  w.systems.push(ballSystem, looseBallSystem, attemptTackles, whistleSystem);
 }
 

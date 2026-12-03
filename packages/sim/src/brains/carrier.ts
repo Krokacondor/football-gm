@@ -9,7 +9,7 @@ import { drivenByBlock } from './rush.js';
 
 /** Ball-carrier vision: sample headings, score progress against threats, turn at a rate set by vision and agility. */
 export const carrier: Brain = (self, w) => {
-  if (self.mem.wrap !== undefined) { const k = Math.exp(-5 / 30); self.vx = self.vx * k + 0.4 / 30; self.vy *= k; return; }
+  if (self.mem.wrap !== undefined) { const k = Math.exp(-5 / 30); self.vx = self.vx * k + (self.side === 'O' ? 0.4 : -0.4) / 30; self.vy *= k; return; }
   const aim = self.mem.aim as [number, number][] | undefined;
   if (aim && aim.length && self.x < -1.5) {
     const [ax, ay] = aim[0]; go(self, w, ax, ay, { arrive: false, k: aim.length > 1 ? 0.62 : 0.72 });
@@ -17,37 +17,41 @@ export const carrier: Brain = (self, w) => {
     self.mem.head = Math.atan2(self.vy, Math.max(0.1, self.vx));
     return;
   }
-  const isQb = self.slot === 'QB', ctx = { tags: w.tags };
-  const near = w.actors.filter(d => d.side === 'D').reduce((m, d) => Math.min(m, Math.hypot(d.x - self.x, d.y - self.y)), 99);
+  const isQb = self.slot === 'QB' && self.side === 'O', ctx = { tags: w.tags };
+  // The offense attacks +x; a defender carrying after a turnover attacks −x. Headings are absolute angles; candidates fan around the attack direction.
+  const base = self.side === 'O' ? 0 : Math.PI;
+  const near = w.actors.filter(d => d.side !== self.side).reduce((m, d) => Math.min(m, Math.hypot(d.x - self.x, d.y - self.y)), 99);
   if (isQb && w.scramble && self.x > 0.5 && near < 1.5) { self.mem.wrap = w.t; self.mem.slid = true; w.events.push({ t: w.t, kind: 'slide', actor: self.id }); return; }
-  const v = Math.max(5.5, Math.hypot(self.vx, self.vy)), head = self.mem.head as number ?? 0;
+  const v = Math.max(5.5, Math.hypot(self.vx, self.vy)), head = self.mem.head as number ?? base;
   const hemmed = Math.abs(self.y) > HALF_WIDTH - 3 && near < 3;
   let best = -1e9, bestA = head;
   for (let a = -1.5; a <= 1.5001; a += 0.1) {
+    const ang = base + a;
     let s = 0;
     for (const T of [0.3, 0.65, 1.05]) {
-      const x = self.x + Math.cos(a) * v * T, y = self.y + Math.sin(a) * v * T;
+      const x = self.x + Math.cos(ang) * v * T, y = self.y + Math.sin(ang) * v * T;
       s += Math.cos(a) * 1.15;
       if (Math.abs(y) > HALF_WIDTH - 1) s += hemmed ? 0.6 : isQb ? -0.4 : -1.4;
       for (const d of w.actors) {
-        if (d.side !== 'D') continue;
-        const bl = blockOn(w, d) !== undefined, q = bl ? 0.15 : 0.6, rad = bl ? 1.7 : 3.2;
+        if (d.side === self.side) continue;
+        const bl = blockOn(w, d) !== undefined || (self.side === 'D' && (d.mem.slowUntil as number ?? 0) > w.t), q = bl ? 0.15 : 0.6, rad = bl ? 1.7 : 3.2;
         const L = Math.hypot(d.x + d.vx * T * q - x, d.y + d.vy * T * q - y);
         if (L < rad) s -= (rad - L) * 0.8;
       }
-      for (const b of w.blocks) {
+      if (self.side === 'O') for (const b of w.blocks) {
         if (b.done || b.engagedAt === undefined) continue;
         const o = w.byId.get(`O:${b.blocker}`); if (!o || o === self) continue;
         const L = Math.hypot(o.x - x, o.y - y); if (L < 1.2) s -= (1.2 - L) * 0.7;
       }
     }
-    s -= Math.abs(a - head) * 0.55;
-    if (s > best) { best = s; bestA = a; }
+    s -= Math.abs(angleDiff(ang, head)) * 0.55;
+    if (s > best) { best = s; bestA = ang; }
   }
   const turn = 0.12 * (0.7 + effective(self, 'vision', ctx) / 200 + effective(self, 'agility', ctx) / 400);
-  self.mem.head = head + clamp(bestA - head, -turn, turn);
+  self.mem.head = head + clamp(angleDiff(bestA, head), -turn, turn);
   go(self, w, self.x + Math.cos(self.mem.head as number) * 4, self.y + Math.sin(self.mem.head as number) * 4, { arrive: false });
 };
+const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 /** Blockers after a catch, handoff or scramble: pick off the most dangerous unblocked defender near the ball. */
 export const convoy: Brain = (self, w) => {

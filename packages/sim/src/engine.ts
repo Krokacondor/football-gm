@@ -23,6 +23,8 @@ export interface World {
   carrier: Actor | null; scramble: boolean; dead: string | null; deadAt: number;
   /** Brain used by whoever carries the ball (set by setup). */
   carrierBrain?: Brain;
+  /** Brain for players near a loose ball (set by setup). */
+  looseBrain?: Brain;
   /** Extra per-step systems (tackles, ball, end conditions) added by later modules. */
   systems: ((w: World) => void)[];
   /** Free-form shared state for brains (coverage map, reads, etc.). */
@@ -74,7 +76,8 @@ export function stepWorld(w: World): void {
   }
   for (const a of w.actors) {
     const carrying = a === w.carrier && (a.slot !== 'QB' || w.scramble || a.side === 'D' || a.mem.wrap !== undefined || w.play?.kind === 'run');
-    (carrying && w.carrierBrain ? w.carrierBrain : w.brains.get(a.id))?.(a, w);
+    const chasingLoose = w.ball.mode === 'loose' && w.looseBrain && a.mem.wrap === undefined && (a.mem.grounded as number ?? 0) <= w.t && Math.hypot(a.x - w.ball.x, a.y - w.ball.y) < 8;
+    (carrying && w.carrierBrain ? w.carrierBrain : chasingLoose ? w.looseBrain : w.brains.get(a.id))?.(a, w);
   }
   for (const a of w.actors) integrate(a);
   separate(w);

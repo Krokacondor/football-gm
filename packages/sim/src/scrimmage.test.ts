@@ -23,15 +23,17 @@ test('plays are timed back to back with gaps, and each team gets its drives', ()
   const drives = new Map<number, string>(); for (const p of rec.plays) drives.set(p.drive, p.offense);
   expect([...drives.values()].filter(o => o === 'home').length).toBe(4); expect([...drives.values()].filter(o => o === 'away').length).toBe(4);
 });
-test('downs and distance are consistent; touchdowns score 7', () => {
+test('downs and distance are consistent; touchdowns score 7 and safeties 2', () => {
   for (let i = 0; i + 1 < rec.plays.length; i++) {
     const a = rec.plays[i], b = rec.plays[i + 1];
     if (a.drive !== b.drive) continue;
     const gain = (b.losX - a.losX) * (a.offense === 'home' ? 1 : -1);
     if (gain >= a.distance) { expect(b.down).toBe(1); } else { expect(b.down).toBe(a.down + 1); expect(b.distance).toBe(a.distance - gain); }
   }
-  const last = rec.plays.at(-1)!; const tds = rec.plays.filter(p => p.result === 'touchdown');
-  expect((last.scoreAfter.home + last.scoreAfter.away) % 7).toBe(0); expect(last.scoreAfter.home + last.scoreAfter.away).toBe(tds.length * 7);
+  // Every score change is a touchdown (7, either side) or a safety (2), and the changes add up to the final score.
+  const last = rec.plays.at(-1)!; let total = 0;
+  for (const p of rec.plays) { const d = p.scoreAfter.home + p.scoreAfter.away - p.scoreBefore.home - p.scoreBefore.away; expect([0, 2, 7]).toContain(d); if (d === 7) expect(p.result).toBe('touchdown'); total += d; }
+  expect(last.scoreAfter.home + last.scoreAfter.away).toBe(total);
 });
 test('spots stay on the field', () => { for (const p of rec.plays) { expect(p.losX).toBeGreaterThanOrEqual(1); expect(p.losX).toBeLessThanOrEqual(99); } });
 test('framePositions interpolates between samples and matches samples at sample times', () => {
