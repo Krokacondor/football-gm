@@ -1,4 +1,5 @@
-export const ROUTE_NAMES = ['go', 'slant', 'out', 'in', 'dig', 'post', 'corner', 'curl', 'comeback', 'flat', 'drag', 'seam', 'wheel', 'angle', 'checkdown', 'whip'] as const;
+export const ROUTE_NAMES = ['go', 'slant', 'out', 'in', 'dig', 'post', 'corner', 'curl', 'comeback', 'flat', 'drag', 'seam', 'wheel', 'angle', 'checkdown', 'whip',
+  'hitch', 'fade', 'swing', 'arrow', 'stick', 'postCorner', 'sluggo', 'bubble', 'tunnel', 'sit'] as const;
 export type RouteName = typeof ROUTE_NAMES[number];
 
 /** Relative waypoints: dx downfield, dy toward the receiver's own sideline ("outside"). Depth defaults per route. */
@@ -19,9 +20,20 @@ const SHAPES: Record<RouteName, (d: number) => [number, number][]> = {
   angle: () => [[0.5, 3], [5, -1.5], [6, -4]],
   checkdown: () => [[2, 2], [4, 2.5]],
   whip: (d) => [[d, -2.5], [d, 5]],
+  hitch: (d) => [[d, 0.3], [d - 1.5, -0.5]],
+  fade: () => [[3, 1], [28, 6.5]],
+  swing: () => [[-1, 2], [-1.5, 6], [1, 10]],
+  arrow: () => [[1, 2], [3, 5], [4, 9]],
+  stick: (d) => [[d, 0], [d - 0.5, -1]],
+  postCorner: (d) => [[d, 0], [d + 4, -3], [d + 16, 8]],
+  sluggo: (d) => [[d + 1, -3], [d + 3, -3.5], [40, 1]],
+  bubble: () => [[-1, 1.5], [-1.2, 4], [0, 6]],
+  tunnel: () => [[-0.5, 0.5], [-1, -3], [-1.5, -6]],
+  sit: (d) => [[d, 0], [d - 0.5, 0]],
 };
 const DEFAULT_DEPTH: Record<RouteName, number> = {
   go: 0, seam: 0, slant: 2, out: 10, in: 10, dig: 14, post: 12, corner: 12, curl: 12, comeback: 15, flat: 1, drag: 3, wheel: 0, angle: 0, checkdown: 0, whip: 4,
+  hitch: 6, fade: 0, swing: 0, arrow: 0, stick: 5, postCorner: 12, sluggo: 2, bubble: 0, tunnel: 0, sit: 8,
 };
 const SIDELINE = 25.2;
 
