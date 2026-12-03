@@ -19,7 +19,7 @@ test('recording is deterministic and JSON-serialisable', () => {
   expect(rec.format).toBe(1); expect(rec.home.id).toBe(L.teams[0].id);
 });
 test('plays are timed back to back with gaps, and each team gets its drives', () => {
-  for (let i = 1; i < rec.plays.length; i++) expect(rec.plays[i].startT).toBeCloseTo(rec.plays[i - 1].startT + rec.plays[i - 1].duration + 8, 5);
+  for (let i = 1; i < rec.plays.length; i++) expect(rec.plays[i].startT).toBeCloseTo(rec.plays[i - 1].startT + rec.plays[i - 1].duration + 1.5, 5);   // a huddle is a 1.5 s cut (spec §12)
   const drives = new Map<number, string>(); for (const p of rec.plays) drives.set(p.drive, p.offense);
   expect([...drives.values()].filter(o => o === 'home').length).toBe(4); expect([...drives.values()].filter(o => o === 'away').length).toBe(4);
 });
@@ -71,4 +71,4 @@ test('two coordinators call visibly different games', () => {
   const concepts = (side: string) => new Set(rec.plays.filter(p => p.offense === side && p.kind !== 'abstractPunt').map(p => p.offenseCall.id.split('/')[1]));
   expect(jaccard(concepts('home'), concepts('away'))).toBeLessThanOrEqual(0.5);
 });
-test('same seed, same recording', () => { const a = simulateScrimmage(opts(5)), b = simulateScrimmage(opts(5)); expect(JSON.stringify(a)).toBe(JSON.stringify(b)); expect(a.engineVersion).toBe('c1'); });
+test('same seed, same recording', () => { const a = simulateScrimmage(opts(5)), b = simulateScrimmage(opts(5)); expect(JSON.stringify(a)).toBe(JSON.stringify(b)); expect(a.engineVersion).toBe('d1'); });
