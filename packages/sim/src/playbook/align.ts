@@ -71,7 +71,7 @@ export function alignDefense(front: Front, call: DefenseCall, off: Alignment[], 
       out.push({ slot: s.slot, x: Math.max(0.9, s.depth), y: clampY(techniqueY(s.technique, sideSign(s.side), off, losY)) });
     } else if (s.slot === 'CB1' || s.slot === 'CB2') {
       const rec = bySlot(s.slot === 'CB1' ? 'L1' : 'R1'), sign = s.slot === 'CB1' ? -1 : 1;
-      const depth = call.shell === 'c0' ? 1.2 : call.shell === 'c1' ? 5 : 7;
+      const depth = call.press || call.shell === 'c0' ? 1.2 : call.shell === 'c1' || call.shell === 'c2man' ? 5 : 7;
       out.push({ slot: s.slot, x: depth, y: clampY(rec ? rec.y + sign * 1 : losY + sign * 18) });
     } else if (s.role === 'NB') {
       const rec = bySlot(`${sKey}2`) ?? bySlot(`${wKey}2`);
@@ -84,7 +84,7 @@ export function alignDefense(front: Front, call: DefenseCall, off: Alignment[], 
     } else {
       const fs = s.slot === 'FS';
       let x: number, y: number;
-      if (call.shell === 'c2' || call.shell === 'c4') { x = 12.5; y = losY * 0.5 + (fs ? -strong : strong) * 9; }
+      if (call.shell === 'c2' || call.shell === 'c4' || call.shell === 'c6' || call.shell === 'tampa2' || call.shell === 'c2man') { x = 12.5; y = losY * 0.5 + (fs ? -strong : strong) * 9; }
       else if (call.shell === 'c0') { x = fs ? 8 : 7; y = losY + (fs ? -strong : strong) * 6; }
       else { x = fs ? 14 : 8.5; y = fs ? losY * 0.3 : (te && Math.sign(te.y - losY) === strong ? te.y + strong * 2.5 : losY + strong * 7); }
       if (front.group === 'goalLine') x = Math.min(x, 5);

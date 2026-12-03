@@ -3,7 +3,7 @@ import { passBlock, runBlock } from './brains/blocking.js';
 import { carrier, lbFit, qbHandoff, rbToMesh } from './brains/carrier.js';
 import { attemptTackles, whistleSystem } from './contact.js';
 import { runBlockRules } from './rules/runblock.js';
-import { manCover, prepareCoverage, robber, zoneCover } from './brains/coverage.js';
+import { manCover, prepareCoverage, robber, spy, zoneCover } from './brains/coverage.js';
 import { qbPass } from './brains/qb.js';
 import { prepareRoutes, routeRunner } from './brains/routes.js';
 import { passRush, runFit } from './brains/rush.js';
@@ -28,7 +28,7 @@ export function setupPlay(w: World): void {
     const c = cover[d.slot];
     if (play.kind === 'run' && c?.kind === 'rush') w.brains.set(d.id, runFit);
     else if (play.kind === 'run' && (roleOf(d.slot) === 'LB' || roleOf(d.slot) === 'EDGE')) w.brains.set(d.id, lbFit);
-    else w.brains.set(d.id, c?.kind === 'rush' ? passRush : c?.kind === 'man' ? manCover : c?.kind === 'zone' ? zoneCover : robber);
+    else w.brains.set(d.id, c?.kind === 'rush' ? passRush : c?.kind === 'man' ? manCover : c?.kind === 'zone' ? zoneCover : c?.kind === 'spy' ? spy : robber);
   }
   w.carrierBrain = carrier;
   if (play.kind === 'pass') {

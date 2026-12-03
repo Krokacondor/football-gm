@@ -42,12 +42,12 @@ export const CORE_LIBRARY: Library = {
   ],
   fronts: ['43-over', '34-odd', 'nickel-425', 'nickel-335'].map(id => FRONTS.find(f => f.id === id)!),
   defense: [
-    { id: 'c1-man', name: 'Cover 1', frontId: 'nickel-425', shell: 'c1', rush: 4, blitzers: [], tags: ['man'] },
-    { id: 'c3-sky', name: 'Cover 3', frontId: '43-over', shell: 'c3', rush: 4, blitzers: [], tags: ['zone'] },
-    { id: 'c2-zone', name: 'Cover 2', frontId: 'nickel-425', shell: 'c2', rush: 4, blitzers: [], tags: ['zone'] },
-    { id: 'c4-quarters', name: 'Quarters', frontId: '43-over', shell: 'c4', rush: 4, blitzers: [], tags: ['zone'] },
-    { id: 'c0-blitz', name: 'Cover 0 Blitz', frontId: 'nickel-425', shell: 'c0', rush: 6, blitzers: ['LB', 'NB', 'LB'], tags: ['blitz', 'man'] },
-    { id: 'c3-fire', name: 'Fire Zone', frontId: '43-over', shell: 'c3', rush: 5, blitzers: ['LB'], dropStrongEnd: true, tags: ['blitz', 'zone'] },
+    { id: 'c1-man', name: 'Cover 1', frontId: 'nickel-425', shell: 'c1', rush: 4, blitzers: [], family: 'coverage', tags: ['man'] },
+    { id: 'c3-sky', name: 'Cover 3', frontId: '43-over', shell: 'c3', rush: 4, blitzers: [], family: 'coverage', tags: ['zone'] },
+    { id: 'c2-zone', name: 'Cover 2', frontId: 'nickel-425', shell: 'c2', rush: 4, blitzers: [], family: 'coverage', tags: ['zone'] },
+    { id: 'c4-quarters', name: 'Quarters', frontId: '43-over', shell: 'c4', rush: 4, blitzers: [], family: 'coverage', tags: ['zone'] },
+    { id: 'c0-blitz', name: 'Cover 0 Blitz', frontId: 'nickel-425', shell: 'c0', rush: 6, blitzers: ['LB', 'NB', 'LB'], family: 'pressure', tags: ['blitz', 'man'] },
+    { id: 'c3-fire', name: 'Fire Zone', frontId: '43-over', shell: 'c3', rush: 5, blitzers: ['LB'], drop: 'strongEnd', family: 'pressure', tags: ['blitz', 'zone'] },
   ],
 };
 

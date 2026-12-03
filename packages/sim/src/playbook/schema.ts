@@ -41,17 +41,25 @@ export interface Front {
   /** technique: standard DL numbering (0 head-up C … 9 outside TE); used for DL/EDGE/LB. DBs align by rule. */
   slots: { slot: string; role: FrontRole; technique: number; depth: number; side: FrontSide }[];
 }
-export type Shell = 'c0' | 'c1' | 'c2' | 'c3' | 'c4';
-export type BlitzToken = 'LB' | 'NB' | 'SS';
+export type Shell = 'c0' | 'c1' | 'c2' | 'c3' | 'c4' | 'c6' | 'c2man' | 'tampa2';
+export type BlitzToken = 'LB' | 'NB' | 'SS' | 'FS' | 'CB' | 'DB';
+export const BLITZ_TOKENS: BlitzToken[] = ['LB', 'NB', 'SS', 'FS', 'CB', 'DB'];
 export interface DefenseCall {
   id: string; name: string;
   /** The front this call is played from (an id in Library.fronts). */
   frontId: string;
-  shell: Shell; rush: 4 | 5 | 6;
+  shell: Shell; rush: 3 | 4 | 5 | 6 | 7;
   /** Extra rushers beyond the line, in priority order. */
   blitzers: BlitzToken[];
-  /** Fire zones: the strong-side end drops into coverage. */
-  dropStrongEnd?: boolean;
+  /** Zone pressures: that end drops into coverage. */
+  drop?: 'strongEnd' | 'weakEnd';
+  /** Corners press at the line (man) or press and bail (zone). */
+  press?: boolean;
+  /** Post-snap safety rotation (c3): 'weak' spins the free safety down and the strong safety to the middle. */
+  rotate?: 'strong' | 'weak';
+  /** One free linebacker spies the quarterback. */
+  spy?: boolean;
+  family: 'coverage' | 'pressure';
   tags: ('blitz' | 'man' | 'zone')[];
 }
 export interface Library { formations: Formation[]; offense: OffensePlay[]; fronts: Front[]; defense: DefenseCall[] }
@@ -96,8 +104,8 @@ export function validateLibrary(lib: Library): string[] {
   }
   for (const d of lib.defense) {
     if (!lib.fronts.some(f => f.id === d.frontId)) errs.push(`call ${d.id}: unknown front ${d.frontId}`);
-    for (const b of d.blitzers) if (!['LB', 'NB', 'SS'].includes(b)) errs.push(`call ${d.id}: unknown rusher token ${b}`);
-    if (d.rush < 4 || d.rush > 6) errs.push(`call ${d.id}: rusher count ${d.rush} out of range`);
+    for (const b of d.blitzers) if (!BLITZ_TOKENS.includes(b)) errs.push(`call ${d.id}: unknown rusher token ${b}`);
+    if (d.rush < 3 || d.rush > 7) errs.push(`call ${d.id}: rusher count ${d.rush} out of range`);
   }
   return errs;
 }

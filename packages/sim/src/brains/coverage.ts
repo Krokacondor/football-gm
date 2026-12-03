@@ -90,4 +90,9 @@ export const robber: Brain = (self, w) => {
   const qb = qbOf(w);
   go(self, w, qb.x > -5 ? 5 : 8.5, clamp(qb.y * 0.6 + w.losY * 0.4, w.losY - 4, w.losY + 4), { k: 0.6 });
 };
-export const spy = robber;
+/** Mirror the quarterback's lateral position 5–7 yd off the ball; a scramble or a thrown ball takes over through reactToBall. */
+export const spy: Brain = (self, w) => {
+  if (reactToBall(self, w, false)) return;
+  const qb = qbOf(w);
+  go(self, w, clamp(6 + qb.x * 0.2, 5, 7), qb.y + qb.vy * 0.2, { k: 0.8 });
+};

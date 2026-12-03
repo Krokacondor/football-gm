@@ -20,7 +20,7 @@ test('rushersFor honours the rush count and the fire-zone drop', () => {
   for (const is34 of [false, true]) for (const d of CORE_LIBRARY.defense) {
     const s = setup('dagger-trips', d.id, is34), r = rushersFor(d, s.front, s.def, 0);
     expect(r).toHaveLength(d.rush); expect(new Set(r).size).toBe(d.rush);
-    if (d.dropStrongEnd) expect(r.some(x => s.front.slots.find(f => f.slot === x)!.role === 'LB')).toBe(true);
+    if (d.drop === 'strongEnd') expect(r.some(x => s.front.slots.find(f => f.slot === x)!.role === 'LB')).toBe(true);
   }
 });
 test('slide protection blocks every rusher in a 4-man rush', () => {
