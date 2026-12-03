@@ -17,7 +17,7 @@ import { isNeutral, leanShift, type Lean } from './lean.js';
 import { gapSeconds, type GapKind } from './pace.js';
 import { chooseAcceptance, enforce, PENALTIES, preSnapFouls, type Flag } from './penalties.js';
 import { RULES } from './rules.js';
-import { applyScrimmage, applyTry, otCheck, startPossession, twoPointSituation, type DownOutcome } from './score.js';
+import { applyScrimmage, applyTry, endOfPlay, otCheck, returnTouchdown, safetyScored, startPossession, twoPointSituation, type DownOutcome } from './score.js';
 import { callTimeout, newGame, nextPeriod, other, runoff, stopReason, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
 
@@ -127,10 +127,12 @@ export function simulateGame(o: GameOptions): GameRecord {
     let score: PlayRecord['score'], gap: GapKind = 'change', text: string;
     const n = (id?: string) => (id ? names.get(id) ?? id : 'the returner');
     if (out.safety) {
-      s = { ...s, score: { ...s.score, [receiving]: s.score[receiving] + 2 }, phase: 'freeKick', possession: kicking, spot: RULES.safetyFreeKickFrom, down: 1, distance: 10 };
-      score = { side: receiving, kind: 'safety' }; gap = 'score'; text = `${label}: safety.`;
+      // A safety by the kicking team (punt out of its end zone), or by the returner carried back into his own.
+      const by = out.scoredBy === 'offense' ? kicking : receiving;
+      s = safetyScored(s, by);
+      score = { side: by, kind: 'safety' }; gap = 'score'; text = by === kicking ? `${label}: ${n(out.ballCarrier)} is tackled in the end zone. Safety!` : `${label}: safety.`;
     } else if (out.scoredBy === 'defense') {
-      s = otCheck({ ...s, score: { ...s.score, [receiving]: s.score[receiving] + 6 }, phase: 'try', possession: receiving, spot: 100 - RULES.patSpot, down: 1, distance: RULES.patSpot }, receiving, true);
+      s = returnTouchdown(s, receiving, phase === 'kickoff');
       score = { side: receiving, kind: 'touchdown' }; gap = 'score'; text = `${label}: ${n(out.ballCarrier)} returns it for a TOUCHDOWN.`;
     } else if (out.possessionChange) {
       const spot = out.returnSpot ?? 25;
@@ -190,10 +192,10 @@ export function simulateGame(o: GameOptions): GameRecord {
     const yards = 100 - losX + 17, out = r.outcome;
     let score: PlayRecord['score'], text: string, gap: GapKind = 'change';
     if (r.kick.good) {
-      s = otCheck({ ...s, score: { ...s.score, [side]: s.score[side] + 3 }, phase: 'kickoff', possession: side, spot: RULES.kickoffFrom, down: 1, distance: 10 }, side, false);
+      s = otCheck({ ...s, score: { ...s.score, [side]: s.score[side] + 3 }, phase: 'kickoff', possession: side, spot: RULES.kickoffFrom, down: 1, distance: 10 }, side, 'fieldGoal');
       score = { side, kind: 'fieldGoal' }; gap = 'score'; text = `${yards}-yard field goal is GOOD.`;
     } else if (out.scoredBy === 'defense') {
-      s = otCheck({ ...s, score: { ...s.score, [opp]: s.score[opp] + 6 }, phase: 'try', possession: opp, spot: 100 - RULES.patSpot, down: 1, distance: RULES.patSpot }, opp, true);
+      s = returnTouchdown(s, opp, false);
       score = { side: opp, kind: 'touchdown' }; gap = 'score'; text = `${yards}-yard field goal is BLOCKED and returned for a TOUCHDOWN.`;
     } else if (out.possessionChange) { s = startPossession(s, opp, out.returnSpot ?? 20); text = `${yards}-yard field goal ${r.kick.blocked ? 'is BLOCKED' : 'is no good'}.`; }
     else { s = startPossession(s, opp, 100 - Math.max(1, Math.min(99, out.spotX))); text = `${yards}-yard field goal is BLOCKED; recovered behind the line.`; }
@@ -207,7 +209,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     const side = s.possession, opp = other(side), before = s;
     if (intentionalSafety(decide(side))) {
       note(side, 'safety', `${teamName(side)} take an intentional safety rather than punt from their own ${s.spot}.`);
-      s = { ...s, score: { ...s.score, [opp]: s.score[opp] + 2 }, phase: 'freeKick', possession: side, spot: RULES.safetyFreeKickFrom, down: 1, distance: 10 };
+      s = safetyScored(s, opp);
       tick(6); s = { ...s, running: false };
       marker('score', `${teamName(side)} give up an intentional safety.`);
       plays[plays.length - 1].score = { side: opp, kind: 'safety' };
@@ -227,6 +229,13 @@ export function simulateGame(o: GameOptions): GameRecord {
     const f = last.frames.at(-1), travel = f ? Math.max(...Array.from({ length: 22 }, (_, i) => Math.abs(f[2 * i] / 20 - nextSpotAbs))) : 10;
     last.gap = { kind, seconds: gapSeconds(kind, Math.min(60, travel)) };
   };
+  /** Run the clock to the snap (when it is running): a trailing team never lets it run out. False when the period or the possession changed. */
+  const toSnap = (off: Side, seconds: () => number) => {
+    if (!s.running) return true;
+    const want = seconds(), lead = s.score[off] > s.score[other(off)];
+    tick(lead ? want : Math.min(want, Math.max(0, s.clock - 1)));
+    return s.phase === 'scrimmage' && s.possession === off;
+  };
   const snap = () => {
     const off = s.possession, def = other(off);
     if (s.untimedDown) s = { ...s, untimedDown: false };
@@ -240,31 +249,34 @@ export function simulateGame(o: GameOptions): GameRecord {
     const fgYards = 100 - s.spot + 17, margin = s.score[off] - s.score[def];
     if (end && s.clock <= 8 && fgYards <= 45 + 0.15 * K[off].base.kickPower + 2 && (s.quarter === 2 || (margin >= -3 && margin <= 0))) {
       if (s.running && timeoutCall(decide(off, { beforeFieldGoal: true })) === 'offense') { const t = callTimeout(s, off); if (t) { s = t; marker('timeout', `Timeout, ${teamName(off)}, to set up the kick.`); } }
+      if (s.running) tick(Math.min(snapSeconds('hurry', false, rng), Math.max(0, s.clock - 1)));   // the field-goal unit's fire drill
       note(off, 'fieldGoal', `${teamName(off)} kick a ${fgYards}-yard field goal with ${s.clock} seconds left.`);
       fieldGoal(); return;
     }
     const sk = spikeOrKneel(decide(off));
-    if (sk === 'kneel' || sk === 'spike') { setGapOfLast(sk, absX(off, s.spot)); clockPlay(sk); return; }
+    if (sk === 'kneel' || sk === 'spike') {
+      // Victory formation lets the play clock run down; a spike is a race to the line.
+      setGapOfLast(sk, absX(off, s.spot));
+      if (toSnap(off, () => (sk === 'kneel' ? RULES.playClock : snapSeconds('hurry', false, rng)))) clockPlay(sk);
+      return;
+    }
     if (timeoutCall(decide(off)) === 'offense') { const t = callTimeout(s, off); if (t) { s = t; note(off, 'timeout', `${teamName(off)} use a timeout (${s.timeouts[off]} left).`); marker('timeout', `Timeout, ${teamName(off)}.`); } }
     if (s.down === 4) {
       const fd = fourthDown({ s, hc: coach(off, 'HC'), kicker: K[off], punter: P[off], offenseRating: OR[off], rng });
       const v = fd.values, alt = fd.choice === 'go' ? (v.punt >= v.fieldGoal ? `${pct(v.punt)} punting` : `${pct(v.fieldGoal)} kicking`) : `${pct(v.go)} going for it`;
       const what = fd.choice === 'go' ? 'Went for it' : fd.choice === 'punt' ? 'Punted' : 'Kicked a field goal';
       note(off, 'fourthDown', `${what} on 4th and ${s.distance} at ${spotText(s.spot)} (win chance ${pct(v[fd.choice])} vs ${alt}).`);
-      if (fd.choice === 'punt') { punt(); return; }
-      if (fd.choice === 'fieldGoal') { fieldGoal(); return; }
+      if (fd.choice !== 'go') {
+        if (toSnap(off, () => snapSeconds(lastTempo[off] ?? 'huddle', false, rng))) { if (fd.choice === 'punt') punt(); else fieldGoal(); }
+        return;
+      }
     }
     // Tempo: the clock runs off to the snap; the broadcast shows a hurry-up or cuts on a huddle.
     const tp = tempo(decide(off));
     if (tp !== (lastTempo[off] ?? 'huddle')) note(off, 'tempo', tp === 'hurry' ? `${teamName(off)} go to the hurry-up.` : tp === 'milk' ? `${teamName(off)} start milking the clock.` : `${teamName(off)} return to the huddle.`);
     lastTempo[off] = tp;
     if (tp === 'hurry') setGapOfLast('hurry', absX(off, s.spot));
-    if (s.running) {
-      const want = snapSeconds(tp, false, rng), lead = s.score[off] > s.score[def];
-      tick(lead ? want : Math.min(want, Math.max(0, s.clock - 1)));
-      if (s.phase !== 'scrimmage' || s.possession !== off) return;
-    }
-    scrimmagePlay();
+    if (toSnap(off, () => snapSeconds(tp, false, rng))) scrimmagePlay();
   };
 
   /** A kneel or a spike: a short down with no play to simulate. */
@@ -277,7 +289,7 @@ export function simulateGame(o: GameOptions): GameRecord {
       result: kind === 'kneel' ? 'tackle' : 'incomplete', yards, summary: kind === 'kneel' ? 'Quarterback kneels.' : 'Quarterback spikes the ball.', scoreBefore: { ...s.score }, scoreAfter: { ...s.score }, drive, gap: { kind: 'huddle', seconds: 1.5 } },
     { phase: kind, before, gap: kind === 'kneel' ? 'kneel' : 'huddle' });
     const g = plays.at(-1)!, secs = kind === 'kneel' ? 2 : 1;
-    s = s.down === 4 ? startPossession(s, other(off), 100 - spot) : { ...s, spot, down: (s.down + 1) as 2 | 3 | 4, distance: s.distance - yards, running: kind === 'kneel' };
+    s = s.down === 4 ? { ...startPossession(s, other(off), 100 - spot), running: false } : { ...s, spot, down: (s.down + 1) as 2 | 3 | 4, distance: s.distance - yards, running: kind === 'kneel' };
     const ev = clockRun(secs); g.clockAfter = s.clock;
     afterClock(ev);
   };
@@ -347,7 +359,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     push(rec, { phase: 'scrimmage', before, gap: gapKind, score, flags: flags.map(f => ({ foul: f.foul, side: flagSide(f), player: f.player, accepted })) });
     if (r2.events.includes('twoMinuteWarning')) marker('twoMinute', 'Two-minute warning.');
     // A period cannot end on an accepted defensive foul: one untimed down.
-    if (expired) { if (offended === 'D' && s.phase === 'scrimmage') { s = { ...s, untimedDown: true }; return; } endPeriodIfDue(); }
+    if (expired) { const e = endOfPlay(s, true, offended === 'D'); if (e.untimedDown) { s = e; return; } endPeriodIfDue(); }
   };
 
   const tally = (r: PlayResult, off: Side, def: Side) => {

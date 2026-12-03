@@ -24,7 +24,7 @@ test('make rates by distance follow fgChance within 6 points over 400 kicks', ()
 });
 test('blocked extra points can be returned for two', async () => {
   const rs = await sims(3000, s => extraPoint(s, 'fgb-middle')), ret = rs.filter(r => r.kick.blocked && r.outcome.scoredBy === 'defense');
-  expect(rs.some(r => r.kick.blocked)).toBe(true);
+  expect(rs.some(r => r.kick.blocked)).toBe(true); expect(ret.length).toBeGreaterThan(0);
   for (const r of ret) expect(r.outcome.possessionChange).toBe(true);
 });
 test('a missed field goal gives the defense the ball at the spot of the kick, or the 20', () => {

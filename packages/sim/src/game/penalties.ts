@@ -5,7 +5,7 @@ import { clamp } from '../checks.js';
 import type { World } from '../engine.js';
 import { effective, type RatingCtx } from '../ratings.js';
 import { applyScrimmage, type DownOutcome } from './score.js';
-import type { GameState, Side } from './state.js';
+import { other, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
 
 export type Foul = 'falseStart' | 'offside' | 'delay' | 'holdingO' | 'holdingD' | 'dpi' | 'opi' | 'illegalContact' | 'roughing' | 'faceMask' | 'blockInBack';
@@ -92,9 +92,24 @@ export function enforce(s: GameState, outcome: DownOutcome, flags: Flag[]): { ac
   return { accept, decline: PENALTIES[worst.foul].deadBall ? accept : played };
 }
 
-/** The offended team's coach chooses by win probability, as he perceives it (noise σ = 0.06 × (1 − gameManagement/100)). */
+/** Whether `x` is at least as good as `y` for `side` on every count: score, possession, field position, then down and distance. */
+function atLeastAsGood(x: GameState, y: GameState, side: Side): boolean {
+  const margin = (st: GameState) => st.score[side] - st.score[other(side)];
+  if (margin(x) !== margin(y)) return margin(x) > margin(y);
+  const has = (st: GameState) => st.phase === 'scrimmage' && st.possession === side;
+  if (has(x) !== has(y)) return has(x);
+  if (x.phase !== y.phase || x.possession !== y.possession) return false;
+  const downs = (a: GameState, b: GameState) => a.down < b.down || (a.down === b.down && a.distance <= b.distance);
+  return x.possession === side ? x.spot >= y.spot && downs(x, y) : x.spot <= y.spot && downs(y, x);
+}
+
+/**
+ * The offended team's coach takes the option that is at least as good in every way; otherwise he chooses by win probability as he
+ * perceives it (noise σ = 0.015 × (1 − gameManagement/100) on the difference): a believable mistake, never an absurd one (spec §11.3).
+ */
 export function chooseAcceptance(coach: Coach, side: Side, options: { accept: GameState; decline: GameState }, rng: Rng): 'accept' | 'decline' {
-  const sd = 0.06 * (1 - coach.ratings.gameManagement / 100);
-  const a = winProbability(options.accept, side) + rng.normal(0, sd), d = winProbability(options.decline, side) + rng.normal(0, sd);
-  return a >= d ? 'accept' : 'decline';
+  if (atLeastAsGood(options.accept, options.decline, side)) return 'accept';
+  if (atLeastAsGood(options.decline, options.accept, side)) return 'decline';
+  const sd = 0.015 * (1 - coach.ratings.gameManagement / 100);
+  return winProbability(options.accept, side) - winProbability(options.decline, side) + rng.normal(0, sd) >= 0 ? 'accept' : 'decline';
 }

@@ -91,6 +91,7 @@ function kickSystem(flight: KickFlight, aimY: number) {
       }
       // Deep in the end zone the returner downs it.
       if (L.x >= goal + 2) { w.shared.kickEnd = 'touchback'; w.ball.mode = 'held'; w.ball.holder = c; endPlay(w, 'touchback'); return; }
+      w.shared.caughtRaw = 100 + L.x - goal;   // in the kicking team's yard lines: the receivers' goal line is 100
       w.events.push({ t: w.t, kind: 'catch', actor: c.id }); startReturn(w, c, 'fumble'); w.shared.turnoverKind = 'return'; return;
     }
     if (L.x >= goal) { w.shared.kickEnd = 'touchback'; endPlay(w, 'touchback'); return; }
@@ -274,6 +275,21 @@ function run(w: World, i: SpecialInput, kind: string, flight: KickFlight, yards?
   return { actors: w.actors, frames, events: w.events, checks: w.log.items, deadAt, fatigueGain, flags: (w.shared.flags as Flag[] | undefined) ?? [], ...specialOutcome(w, i, kind, flight, yards) };
 }
 
+/**
+ * A returner downed at `raw` (kicking team's yard lines; the receivers' goal line is 100): in the field of play, null; in his own end
+ * zone, a touchback when he caught it there (or recovered a muff) and a safety when he carried it back in from the field.
+ */
+export function endZoneDown(raw: number, caughtRaw: number | undefined): 'touchback' | 'safety' | null {
+  if (raw < 100) return null;
+  return caughtRaw !== undefined && caughtRaw < 100 ? 'safety' : 'touchback';
+}
+const inEndZone = (w: World, raw: number, kick: KickInfo, base: { end: 'tackle'; yards: number; spotX: number; possessionChange: boolean; stats: {} }, touchbackTo: number, c: Actor | null): Pick<SpecialResult, 'outcome' | 'kick'> | null => {
+  const ez = endZoneDown(raw, w.shared.caughtRaw as number | undefined);
+  if (ez === 'touchback') { kick.touchback = true; return { kick, outcome: { ...base, returnSpot: touchbackTo } }; }
+  if (ez === 'safety') return { kick, outcome: { ...base, possessionChange: false, safety: true, scoredBy: 'offense', ballCarrier: c?.playerId } };
+  return null;
+};
+
 function specialOutcome(w: World, i: SpecialInput, kind: string, flight: KickFlight, yards?: number): Pick<SpecialResult, 'outcome' | 'kick'> {
   const k = ks(w), end = w.shared.kickEnd as string | undefined, c = w.carrier ?? w.ball.holder;
   const kick: KickInfo = { kind, distance: flight.distance, hang: flight.hang, landedX: k.land?.x ?? 0, fairCatch: false, muffed: !!w.shared.muffed, touchback: false, blocked: !!w.shared.blocked, recoveredBy: 'receiving' };
@@ -288,6 +304,8 @@ function specialOutcome(w: World, i: SpecialInput, kind: string, flight: KickFli
   }
   const raw = i.losX + (c?.x ?? w.ball.x);
   if (w.dead === 'touchdown') return { kick, outcome: { ...base, end: 'touchdown', scoredBy: 'defense', ballCarrier: c?.playerId } };
+  const ez = inEndZone(w, raw, kick, base, RULES.kickoffTouchbackTo, c);
+  if (ez) return ez;
   return { kick, outcome: { ...base, end: w.dead === 'kickOut' ? 'outOfBounds' : 'tackle', ballCarrier: c?.playerId, tackler: c?.mem.tackler ? w.byId.get(c.mem.tackler as string)?.playerId : undefined,
     returnSpot: Math.max(1, Math.min(99, Math.round(100 - raw))) } };
 }
@@ -309,6 +327,8 @@ function puntOutcome(w: World, i: SpecialInput, kick: KickInfo, base: { end: 'ta
     return { kick, outcome: { ...base, possessionChange: false, ballCarrier: c.playerId, spotX: Math.min(99, Math.round(spot)) } };
   }
   if (w.dead === 'touchdown') return { kick, outcome: { ...base, end: 'touchdown', scoredBy: 'defense', ballCarrier: c?.playerId } };
+  const ez = inEndZone(w, raw(c?.x ?? w.ball.x), kick, base, RULES.puntTouchbackTo, c);
+  if (ez) return ez;
   return { kick, outcome: { ...base, end: w.dead === 'kickOut' ? 'outOfBounds' : 'tackle', ballCarrier: c?.playerId, tackler: c?.mem.tackler ? w.byId.get(c.mem.tackler as string)?.playerId : undefined, returnSpot: recvSpot(c?.x ?? w.ball.x) } };
 }
 

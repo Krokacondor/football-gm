@@ -43,3 +43,13 @@ test('a flag never changes how the play moves: same seed, any discipline, same p
     expect(a.deadAt).toBe(b.deadAt); expect(a.outcome).toEqual(b.outcome); expect(Array.from(a.frames.at(-1)!.pos)).toEqual(Array.from(b.frames.at(-1)!.pos));
   }
 });
+test('a coach never declines a foul whose acceptance is better in every way (spec §11.3: never absurd)', () => {
+  const careless = { ...coach(), ratings: { ...coach().ratings, gameManagement: 0 } };
+  const inc: DownOutcome = { gain: 0, end: 'incomplete', possessionChange: false };
+  const pick: DownOutcome = { gain: 0, end: 'interception', possessionChange: true, returnSpot: 45 };
+  const cases = [enforce(scrimmageAt(40, 2, 5), inc, [flag('dpi', 'D', 62)]), enforce(scrimmageAt(40, 3, 6), pick, [flag('offside', 'D')]), enforce(scrimmageAt(40, 2, 8), gain(-4), [flag('offside', 'D')])];
+  for (const o of cases) expect(range(300).filter(s => chooseAcceptance(careless, 'home', o, createRng(s)) === 'decline').length).toBe(0);
+  // ...and the defense, offended by a hold on a long gain, never lets the gain stand.
+  const hold = enforce(scrimmageAt(40, 1, 10), gain(20), [flag('holdingO', 'O')]);
+  expect(range(300).filter(s => chooseAcceptance(careless, 'away', hold, createRng(s)) === 'decline').length).toBe(0);
+});

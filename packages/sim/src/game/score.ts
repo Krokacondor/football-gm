@@ -18,15 +18,31 @@ const firstDown = (spot: number) => ({ down: 1 as const, distance: Math.min(10, 
 export function startPossession(s: GameState, side: Side, spot: number): GameState {
   const at = Math.max(1, Math.min(99, Math.round(spot)));
   const ot = s.ot ? { ...s.ot, possessions: { ...s.ot.possessions, [side]: s.ot.possessions[side] + 1 } } : null;
-  return { ...s, possession: side, spot: at, ...firstDown(at), phase: 'scrimmage', ot };
+  // Overtime: both teams have had the ball and the second possession ended with the score different.
+  const over = !!s.ot && s.ot.possessions.home >= 1 && s.ot.possessions.away >= 1 && s.score.home !== s.score.away;
+  return { ...s, possession: side, spot: at, ...firstDown(at), phase: over ? 'end' : 'scrimmage', ot };
+}
+
+/** A safety: 2 points to `scorer`, the other team free-kicks from its 20. In overtime it ends the game. */
+export function safetyScored(s: GameState, scorer: Side): GameState {
+  return otCheck({ ...s, score: add(s, scorer, 2), phase: 'freeKick', possession: other(scorer), spot: RULES.safetyFreeKickFrom, down: 1, distance: 10 }, scorer, 'defensive');
+}
+
+/**
+ * A kick returned for a touchdown by the receiving team: its try. A kickoff return is the receivers' own possession (in overtime the
+ * kicking team still gets the ball if it has not had it); a punt or field-goal return is a score by the defense.
+ */
+export function returnTouchdown(s: GameState, receiving: Side, onKickoff: boolean): GameState {
+  const ot = s.ot && onKickoff ? { ...s.ot, possessions: { ...s.ot.possessions, [receiving]: s.ot.possessions[receiving] + 1 } } : s.ot;
+  return otCheck({ ...s, ot, score: add(s, receiving, 6), phase: 'try', possession: receiving, spot: 100 - RULES.patSpot, down: 1, distance: RULES.patSpot }, receiving, onKickoff ? 'touchdown' : 'defensive');
 }
 
 /** Apply one scrimmage down: gain, first downs, turnover on downs, touchdowns (either side), safeties, turnovers. */
 export function applyScrimmage(s: GameState, o: DownOutcome): { state: GameState; scored: number; note: string } {
   const off = s.possession, def = other(off);
-  if (o.safety) return { state: { ...s, score: add(s, def, 2), phase: 'freeKick', possession: off, spot: RULES.safetyFreeKickFrom, down: 1, distance: 10 }, scored: 2, note: 'safety' };
-  if (o.scoredBy === 'defense') return { state: otCheck({ ...s, score: add(s, def, 6), phase: 'try', possession: def }, def, true), scored: 6, note: 'defensive touchdown' };
-  if (o.scoredBy === 'offense' || o.end === 'touchdown') return { state: otCheck({ ...s, score: add(s, off, 6), phase: 'try' }, off, false), scored: 6, note: 'touchdown' };
+  if (o.safety) return { state: safetyScored(s, def), scored: 2, note: 'safety' };
+  if (o.scoredBy === 'defense') return { state: otCheck({ ...s, score: add(s, def, 6), phase: 'try', possession: def }, def, 'defensive'), scored: 6, note: 'defensive touchdown' };
+  if (o.scoredBy === 'offense' || o.end === 'touchdown') return { state: otCheck({ ...s, score: add(s, off, 6), phase: 'try' }, off, 'touchdown'), scored: 6, note: 'touchdown' };
   if (o.possessionChange) return { state: startPossession(s, def, o.returnSpot ?? 100 - (s.spot + o.gain)), scored: 0, note: 'turnover' };
   const spot = Math.max(1, Math.min(99, s.spot + Math.round(o.gain)));
   if (o.gain >= s.distance) return { state: { ...s, spot, ...firstDown(spot) }, scored: 0, note: 'first down' };
@@ -43,22 +59,28 @@ export function applyTry(s: GameState, o: { kind: 'kick' | 'twoPoint'; good: boo
   let score = s.score;
   if (o.good) score = add(s, off, o.kind === 'kick' ? 1 : 2);
   else if (o.defensiveReturn) score = add(s, other(off), 2);
-  return { ...s, score, phase: 'kickoff', spot: RULES.kickoffFrom, down: 1, distance: 10, running: false };
+  // Overtime: once both teams have had the ball, a try that leaves the score different ends it.
+  const over = !!s.ot && s.ot.possessions.home >= 1 && s.ot.possessions.away >= 1 && score.home !== score.away;
+  return { ...s, score, phase: over ? 'end' : 'kickoff', spot: RULES.kickoffFrom, down: 1, distance: 10, running: false };
 }
 
 /** After each play: if the period's clock ran out, an accepted defensive foul gives an untimed down, a pending try is still played, otherwise the period ends. */
 export function endOfPlay(s: GameState, clockExpired: boolean, acceptedDefensivePenalty: boolean): GameState {
   if (!clockExpired || s.phase === 'end') return s;
-  if (acceptedDefensivePenalty) return { ...s, untimedDown: true };
+  if (acceptedDefensivePenalty && s.phase === 'scrimmage') return { ...s, untimedDown: true };
   if (s.phase === 'try') return s;
   return nextPeriod(s);
 }
 
-/** Overtime (spec §9): a defensive score ends it; otherwise it ends once both teams have had the ball and the score differs. */
-export function otCheck(s: GameState, scoringSide: Side, defensive: boolean): GameState {
+/**
+ * Overtime after a score (spec §9, pro rules). A defensive score (or safety) ends it. Once both teams have had the ball, a field goal
+ * that leaves the score different ends it, and a touchdown that puts the scorers ahead ends it (one that still trails goes to its try).
+ */
+export function otCheck(s: GameState, scoringSide: Side, kind: 'touchdown' | 'fieldGoal' | 'defensive'): GameState {
   if (!s.ot) return s;
-  if (defensive) return { ...s, phase: 'end' };
   const ot = { ...s.ot, firstScore: s.ot.firstScore ?? scoringSide };
+  if (kind === 'defensive') return { ...s, ot, phase: 'end' };
   const both = ot.possessions.home >= 1 && ot.possessions.away >= 1;
-  return both && s.score.home !== s.score.away ? { ...s, ot, phase: 'end' } : { ...s, ot };
+  const done = kind === 'touchdown' ? s.score[scoringSide] > s.score[other(scoringSide)] : s.score.home !== s.score.away;
+  return both && done ? { ...s, ot, phase: 'end' } : { ...s, ot };
 }

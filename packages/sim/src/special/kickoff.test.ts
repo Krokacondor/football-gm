@@ -3,7 +3,7 @@ import { generateLeague } from '@fgm/people';
 import { RULES } from '../game/rules.js';
 import { frac, range } from '../testkit.js';
 import { ST_LIBRARY } from './library.js';
-import { simulateSpecial, type SpecialResult } from './play.js';
+import { endZoneDown, simulateSpecial, type SpecialResult } from './play.js';
 import { coverX } from './setup.js';
 
 vi.setConfig({ testTimeout: 120000 });
@@ -38,3 +38,9 @@ test('onside kicks are recovered by the kicking team sometimes, never before 10 
   for (const r of mine) expect(r.kick.landedX).toBeGreaterThanOrEqual(10);
 });
 test('kick returns end with a whistle', () => { for (const s of range(30)) expect(kickoff('ko-deep-left', 'kr-wall', s).outcome.end).not.toBe('timeout'); });
+test('a returner downed in his own end zone: touchback if he caught it there or it was muffed, safety if he carried it back in', () => {
+  expect(endZoneDown(99.4, 90)).toBeNull();
+  expect(endZoneDown(101, 101.5)).toBe('touchback');
+  expect(endZoneDown(100.5, undefined)).toBe('touchback');
+  expect(endZoneDown(100.5, 96)).toBe('safety');
+});
