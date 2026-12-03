@@ -1,6 +1,7 @@
 import type { Actor } from '../actors.js';
 import { opposed } from '../checks.js';
 import type { Brain, World } from '../engine.js';
+import { foulCheck } from '../game/penalties.js';
 import { effective } from '../ratings.js';
 import { chase, go, slow } from './common.js';
 
@@ -27,6 +28,8 @@ export const returnConvoy: Brain = (self, w) => {
     const m = opposed(w.rng, effective(self, 'runBlock', { tags: [...w.tags, 'runBlock'] }), effective(best, 'blockShedding', { tags: [...w.tags, 'runDefense'] }), 10);
     if (m > 0) slow(best, w, 0.5 + 0.02 * m, 0.35);
     w.log.add({ kind: 'runBlock', actors: [self.id, best.id], inputs: { margin: Math.round(m) }, margin: m, ok: m > 0, outcome: m > 0 ? 'return block lands' : 'return block slips off' });
+    // Engaging from behind the pursuer (his back to the blocker) risks a block in the back.
+    if (m > 0 && (self.x - best.x) * best.vx + (self.y - best.y) * best.vy < 0) foulCheck(w, 'blockInBack', self, 0.05);
   }
 };
 

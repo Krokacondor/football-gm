@@ -4,6 +4,8 @@ import type { Actor } from './actors.js';
 import { startReturn } from './brains/returns.js';
 import { clamp } from './checks.js';
 import type { World } from './engine.js';
+import { past } from './engine.js';
+import { foulCheck } from './game/penalties.js';
 import { effective, type RatingCtx } from './ratings.js';
 
 export const ballSpeed = (qb: Actor, ctx: RatingCtx) => 17 + effective(qb, 'armStrength', ctx) * 0.06;
@@ -47,6 +49,12 @@ export function resolveCatch(w: World): void {
   const pickP = near && near.L < 1 && near.L < recDist - 0.2 ? 0.28 * (effective(near.d, 'ballSkills', { tags }) / 70) : 0;
   const pick = w.rng.chance(pickP), caught = !pick && w.rng.chance(p);
   const contested = (near?.L ?? 99) < 1.9;
+  if (contested && !pick) {
+    // Pass interference: the defender was on the receiver well before the ball arrived (≥0.15 s), or the receiver pushed off.
+    const pd = past(w, near!.d, 0.3), pr = past(w, rec, 0.3), early = Math.hypot(pd.x - pr.x, pd.y - pr.y) < 1.5;
+    if (early) foulCheck(w, 'dpi', near!.d, 0.2, { defender: Math.round(near!.L * 10) / 10 });
+    else if (caught) foulCheck(w, 'opi', rec, 0.03, { defender: Math.round(near!.L * 10) / 10 });
+  }
   w.log.add({ kind: 'catch', actors: contested ? [rec.id, near!.d.id] : [rec.id], inputs: { reach: Math.round(recDist * 10) / 10, defender: Math.round((near?.L ?? 99) * 10) / 10 },
     chance: p, ok: caught, outcome: pick ? `intercepted by ${near!.d.slot}` : caught ? `caught (${Math.round(p * 100)}% chance)` : contested ? `broken up (${Math.round(p * 100)}% chance)` : `dropped or off target (${Math.round(p * 100)}% chance)` });
   if (pick) {

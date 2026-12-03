@@ -10,6 +10,7 @@ import { clamp } from '../checks.js';
 import { DT, HALF_WIDTH, MAX_PLAY_SECONDS } from '../constants.js';
 import { attemptTackles, whistleSystem } from '../contact.js';
 import { stepWorld, type World } from '../engine.js';
+import type { Flag } from '../game/penalties.js';
 import { RULES } from '../game/rules.js';
 import type { Frame, PlayResult } from '../play.js';
 import { effective } from '../ratings.js';
@@ -270,7 +271,7 @@ function run(w: World, i: SpecialInput, kind: string, flight: KickFlight, yards?
   const deadAt = w.deadAt;
   while (w.t < deadAt + POST) { stepWorld(w); frames.push(snap(w, w.t - DT)); }
   const fatigueGain: Record<string, number> = {}; for (const a of w.actors) fatigueGain[a.playerId] = 0.02;
-  return { actors: w.actors, frames, events: w.events, checks: w.log.items, deadAt, fatigueGain, ...specialOutcome(w, i, kind, flight, yards) };
+  return { actors: w.actors, frames, events: w.events, checks: w.log.items, deadAt, fatigueGain, flags: (w.shared.flags as Flag[] | undefined) ?? [], ...specialOutcome(w, i, kind, flight, yards) };
 }
 
 function specialOutcome(w: World, i: SpecialInput, kind: string, flight: KickFlight, yards?: number): Pick<SpecialResult, 'outcome' | 'kick'> {

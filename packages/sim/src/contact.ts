@@ -5,6 +5,7 @@ import { HALF_WIDTH, MAX_PLAY_SECONDS } from './constants.js';
 import { blockOn, type World } from './engine.js';
 import { effective, type RatingCtx } from './ratings.js';
 import { slow } from './brains/common.js';
+import { foulCheck } from './game/penalties.js';
 
 export function tackleChance(tackler: Actor, carrier: Actor, helpers: number, closing: number, engaged: boolean, hits: number, sack: boolean, ctx: RatingCtx): number {
   const evade = closing > 7 ? effective(carrier, 'power', ctx) : effective(carrier, 'elusiveness', ctx);
@@ -16,6 +17,7 @@ const ballCarrier = (w: World): Actor | null => w.carrier ?? (w.ball.mode === 'h
 
 /** Tackle attempts by defenders within 1.3 yd of the ball carrier (a lunge from beyond 1.05 yd is less likely to land). */
 export function attemptTackles(w: World): void {
+  lateHits(w);
   const c = ballCarrier(w);
   if (!c || w.dead || c.mem.wrap !== undefined) return;
   const sack = c.side === 'O' && c.slot === 'QB' && !w.scramble && w.carrier === null;
@@ -36,6 +38,8 @@ export function attemptTackles(w: World): void {
     w.log.add({ kind: 'tackle', actors: [d.id, c.id], inputs: { helpers, closing: Math.round(closing) }, chance: p, ok: !ok, outcome: ok ? (sack ? 'sack' : 'brings the carrier down') : 'missed tackle' });
     if (ok) {
       c.mem.wrap = w.t; c.mem.tackler = d.id; d.mem.wrapping = c.id;
+      // From behind, a hand can catch the face mask.
+      if ((d.x - c.x) * c.vx + (d.y - c.y) * c.vy < 0) foulCheck(w, 'faceMask', d, 0.01);
       if (sack) { w.carrier = c; c.mem.since = w.t; c.mem.sacked = true; }
       w.events.push({ t: w.t, kind: sack ? 'sack' : 'tackle', actor: d.id });
       if (!sack && w.rng.chance(fumbleChance(c, ctx))) {
@@ -46,6 +50,15 @@ export function attemptTackles(w: World): void {
     }
     slow(d, w, 0.95, 0.3); c.vx *= 0.78; c.vy *= 0.78;
   }
+}
+
+/** Roughing the passer: a defender arriving on the quarterback within 0.4 s after the throw. */
+function lateHits(w: World): void {
+  const thr = w.events.find(e => e.kind === 'throw');
+  if (!thr || w.t - thr.t > 0.4) return;
+  const qb = w.byId.get('O:QB');
+  if (!qb) return;
+  for (const d of w.actors) if (d.side === 'D' && !d.mem.lateHit && Math.hypot(d.x - qb.x, d.y - qb.y) < 1.0) { d.mem.lateHit = true; foulCheck(w, 'roughing', d, 0.03); }
 }
 
 /** Tacklers ride the carrier; the carrier goes down 0.42 s after the wrap; also sidelines, goal line and the play-length cap. */

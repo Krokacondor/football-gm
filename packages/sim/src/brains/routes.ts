@@ -4,6 +4,7 @@ import type { Actor } from '../actors.js';
 import { clamp, opposed } from '../checks.js';
 import type { Brain, World } from '../engine.js';
 import { routePath } from '../playbook/routes.js';
+import { foulCheck } from '../game/penalties.js';
 import { effective } from '../ratings.js';
 import type { CoverAssignment } from '../rules/coverage.js';
 import { convoy } from './carrier.js';
@@ -74,6 +75,11 @@ export const routeRunner: Brain = (self, w) => {
         def.mem.foolUntil = w.t + 0.9; def.mem.foolBy = o.foolSeconds;
         w.log.add({ kind: 'routeBreak', actors: [self.id, def.id], inputs: { margin: Math.round(o.margin) }, margin: o.margin, ok: o.margin > 0,
           outcome: o.margin > 12 ? 'creates clean separation' : o.margin > 0 ? 'gains half a step' : 'stays in phase' });
+        // A man defender beaten at the break downfield grabs: illegal contact before the throw, holding after it.
+        if (manTags[0] === 'manCoverage' && o.margin >= 10 && self.x > 5) {
+          const thrown = w.events.some(e => e.kind === 'throw');
+          foulCheck(w, thrown ? 'holdingD' : 'illegalContact', def, 0.08, { margin: Math.round(o.margin) });
+        }
       }
     }
     self.mem.wi = i + 1;

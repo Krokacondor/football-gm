@@ -1,0 +1,45 @@
+import { expect, test, vi } from 'vitest';
+import { createRng } from '@fgm/core';
+import { generateLeague, type Team } from '@fgm/people';
+import { LIBRARY } from '../playbook/library/index.js';
+import { frac, range, runOn, sims } from '../testkit.js';
+import { chooseAcceptance, enforce, type Flag, type Foul } from './penalties.js';
+import type { DownOutcome } from './score.js';
+import { newGame, type GameState } from './state.js';
+
+vi.setConfig({ testTimeout: 300000 });
+const L = generateLeague(7, 16);
+const scrimmageAt = (spot: number, down: 1 | 2 | 3 | 4, distance: number): GameState =>
+  ({ ...newGame({ openingKick: 'away' }), quarter: 2, clock: 480, phase: 'scrimmage', possession: 'home', spot, down, distance });
+const gain = (n: number): DownOutcome => ({ gain: n, end: 'tackle', possessionChange: false });
+const flag = (foul: Foul, side: 'O' | 'D', spotX?: number): Flag => ({ foul, side, player: `${side}:X`, t: 1, spotX: spotX ?? 0 });
+const coach = () => L.coaches.find(c => c.role === 'HC' && c.teamId === L.teams[0].id)!;
+const setAll = (t: Team, key: string, v: number): Team => ({ ...t, players: t.players.map(p => ({ ...p, ratings: { ...p.ratings, [key]: v } })) });
+
+test('half the distance near the goal line; defensive pass interference in the end zone is first and goal at the 1', () => {
+  const s = scrimmageAt(96, 3, 8);
+  expect(enforce(s, gain(0), [flag('falseStart', 'O')]).accept.spot).toBe(91);
+  expect(enforce(s, gain(0), [flag('offside', 'D')]).accept).toMatchObject({ spot: 98, down: 3, distance: 6 });
+  expect(enforce(scrimmageAt(4, 1, 10), gain(0), [flag('holdingO', 'O')]).accept.spot).toBe(2);
+  expect(enforce(s, gain(0), [flag('dpi', 'D', 103)]).accept).toMatchObject({ spot: 99, down: 1 });
+});
+test('offsetting fouls replay the down; a foul on a big gain is declined', () => {
+  expect(enforce(scrimmageAt(40, 2, 6), gain(12), [flag('holdingO', 'O'), flag('holdingD', 'D')]).accept).toMatchObject({ spot: 40, down: 2, distance: 6 });
+  const o = enforce(scrimmageAt(40, 3, 6), gain(25), [flag('offside', 'D')]);
+  expect(chooseAcceptance(coach(), 'home', o, createRng(1))).toBe('decline');
+});
+test('fouls are rare checks and rise as discipline falls', async () => {
+  const rate = async (d: number) => frac(await sims(600, s => runOn(LIBRARY, 'gun-dbl/curl-flat', 'nickel-425/c1', s, { tweak: t => setAll(t, 'discipline', d), tweakDefense: t => setAll(t, 'discipline', d) })), r => r.flags.length > 0);
+  expect(await rate(80)).toBeLessThan(await rate(30)); expect(await rate(60)).toBeLessThan(0.12);
+});
+test('every flag is logged as a penalty check naming the player', () => {
+  for (const r of range(300).map(s => runOn(LIBRARY, 'gun-dbl/curl-flat', 'nickel-425/c1', s)).filter(r => r.flags.length))
+    for (const f of r.flags) expect(r.checks.some(c => c.kind === 'penalty' && c.actors.includes(f.player))).toBe(true);
+});
+test('a flag never changes how the play moves: same seed, any discipline, same picture', () => {
+  for (const s of range(40)) {
+    const a = runOn(LIBRARY, 'gun-dbl/curl-flat', 'nickel-425/c1', s, { tweak: t => setAll(t, 'discipline', 5), tweakDefense: t => setAll(t, 'discipline', 5) });
+    const b = runOn(LIBRARY, 'gun-dbl/curl-flat', 'nickel-425/c1', s, { tweak: t => setAll(t, 'discipline', 95), tweakDefense: t => setAll(t, 'discipline', 95) });
+    expect(a.deadAt).toBe(b.deadAt); expect(a.outcome).toEqual(b.outcome); expect(Array.from(a.frames.at(-1)!.pos)).toEqual(Array.from(b.frames.at(-1)!.pos));
+  }
+});

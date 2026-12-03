@@ -7,6 +7,7 @@ import { stepWorld, type World } from './engine.js';
 import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
 import { frontOf } from './playbook/core.js';
 import { mirrorFormation, type DefenseCall, type Library, type OffensePlay } from './playbook/schema.js';
+import type { Flag } from './game/penalties.js';
 import { effective } from './ratings.js';
 import { setupPlay } from './setup.js';
 
@@ -41,6 +42,8 @@ export interface PlayOutcome {
 export interface PlayResult {
   actors: Actor[]; frames: Frame[]; events: { t: number; kind: string; actor?: string }[]; checks: Check[];
   outcome: PlayOutcome; deadAt: number; fatigueGain: Record<string, number>;
+  /** Fouls flagged during the play (enforcement is the game's job). */
+  flags: Flag[];
 }
 
 const PRE_SNAP = 1.2, POST_WHISTLE = 1.4;
@@ -141,5 +144,5 @@ export function simulatePlay(input: PlayInput): PlayResult {
     const base = LINEMEN.has(a.pos) ? 0.035 : 0.03 + 0.004 * (sprint.get(a.id) ?? 0);
     fatigueGain[a.playerId] = base * (1.4 - effective(a, 'stamina', { tags: w.tags }) / 100);
   }
-  return { actors: w.actors, frames, events: w.events, checks: w.log.items, outcome: outcomeOf(w, input), deadAt, fatigueGain };
+  return { actors: w.actors, frames, events: w.events, checks: w.log.items, outcome: outcomeOf(w, input), deadAt, fatigueGain, flags: (w.shared.flags as Flag[] | undefined) ?? [] };
 }

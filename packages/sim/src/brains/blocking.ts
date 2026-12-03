@@ -3,6 +3,7 @@ import type { SituationTag } from '@fgm/people';
 import type { Actor } from '../actors.js';
 import { clamp, opposed } from '../checks.js';
 import { addBlock, blockOn, type Brain, type World } from '../engine.js';
+import { foulCheck } from '../game/penalties.js';
 import { effective } from '../ratings.js';
 import { convoy } from './carrier.js';
 import { go, qbOf, sideOf, slow } from './common.js';
@@ -44,6 +45,8 @@ export const passBlock: Brain = (self, w) => {
     const help = w.blocks.some(o => o.kind === 'help' && o.target === b.target && !o.done);
     const r = passBlockOutcome(w.rng, self, d, help, w.tags);
     b.engagedAt = w.t; b.shedAt = w.t + r.holdTime; b.push = r.push; b.help = help;
+    // A beaten blocker grabs: holding is a check on his discipline.
+    if (r.margin < -8) foulCheck(w, 'holdingO', self, 0.03, { margin: Math.round(r.margin) });
     w.log.add({ kind: 'passBlock', actors: [self.id, d.id], inputs: { margin: Math.round(r.margin) }, margin: r.margin, ok: r.holdTime > 2.5,
       outcome: r.holdTime > 3.4 ? 'anchors' : r.holdTime > 2.5 ? 'holds' : `losing to the ${r.move} rush` });
   }
@@ -101,6 +104,7 @@ function engage(self: Actor, w: World, b: ReturnType<typeof myBlock> & object, d
   const r = runBlockOutcome(w.rng, self, d, w.tags);
   const partner = b.kind === 'double' ? w.blocks.find(o => o !== b && o.kind === 'double' && o.target === b.target && o.engagedAt !== undefined) : undefined;
   b.engagedAt = w.t; b.drive = partner ? Math.max(r.drive, partner.drive) + 0.6 : r.drive; b.shedAt = w.t + r.shedAfter + (partner ? 0.8 : 0);
+  if (r.drive < 0) foulCheck(w, 'holdingO', self, 0.08, { margin: Math.round(r.margin) });
   w.log.add({ kind: 'runBlock', actors: [self.id, d.id], inputs: { margin: Math.round(r.margin) }, margin: r.margin, ok: r.drive > 0.5,
     outcome: b.kind === 'stalk' ? (r.drive > 0.5 ? 'stalk block holds' : 'stalk block fails') : r.drive > 1.8 ? 'drives the defender off the ball' : r.drive > 0.5 ? 'gets movement' : r.drive > 0 ? 'stalemate' : 'pushed back' });
 }

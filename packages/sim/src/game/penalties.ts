@@ -1,0 +1,100 @@
+import type { Rng } from '@fgm/core';
+import type { Coach } from '@fgm/people';
+import type { Actor } from '../actors.js';
+import { clamp } from '../checks.js';
+import type { World } from '../engine.js';
+import { effective, type RatingCtx } from '../ratings.js';
+import { applyScrimmage, type DownOutcome } from './score.js';
+import type { GameState, Side } from './state.js';
+import { winProbability } from './wp.js';
+
+export type Foul = 'falseStart' | 'offside' | 'delay' | 'holdingO' | 'holdingD' | 'dpi' | 'opi' | 'illegalContact' | 'roughing' | 'faceMask' | 'blockInBack';
+/** A flag: who, when, and where (spotX in the offense's yard lines, the play's line of scrimmage = losX). `player` is the actor id. */
+export interface Flag { foul: Foul; side: 'O' | 'D'; player: string; t: number; spotX: number }
+export interface PenaltyRule { yards: number; spot: 'previous' | 'foul' | 'succeeding'; autoFirst: boolean; lossOfDown: boolean; deadBall: boolean }
+
+/** Spec §9 penalty table (offensive holding is enforced from the previous spot, a simplification of spot-of-foul). */
+export const PENALTIES: Record<Foul, PenaltyRule> = {
+  falseStart: { yards: 5, spot: 'previous', autoFirst: false, lossOfDown: false, deadBall: true },
+  offside: { yards: 5, spot: 'previous', autoFirst: false, lossOfDown: false, deadBall: false },
+  delay: { yards: 5, spot: 'previous', autoFirst: false, lossOfDown: false, deadBall: true },
+  holdingO: { yards: 10, spot: 'previous', autoFirst: false, lossOfDown: false, deadBall: false },
+  holdingD: { yards: 5, spot: 'previous', autoFirst: true, lossOfDown: false, deadBall: false },
+  dpi: { yards: 0, spot: 'foul', autoFirst: true, lossOfDown: false, deadBall: false },
+  opi: { yards: 10, spot: 'previous', autoFirst: false, lossOfDown: false, deadBall: false },
+  illegalContact: { yards: 5, spot: 'previous', autoFirst: true, lossOfDown: false, deadBall: false },
+  roughing: { yards: 15, spot: 'previous', autoFirst: true, lossOfDown: false, deadBall: false },
+  faceMask: { yards: 15, spot: 'succeeding', autoFirst: true, lossOfDown: false, deadBall: false },
+  blockInBack: { yards: 10, spot: 'foul', autoFirst: false, lossOfDown: false, deadBall: false },
+};
+
+/** How much more often a player fouls than an average one: discipline 60 → 1×, 30 → 1.75×, 80 → 0.5×. */
+export const foulScale = (discipline: number) => clamp((100 - discipline) / 40, 0.25, 2.5);
+
+/**
+ * A foul check during a play: chance `base` × the player's discipline scale, drawn from a separate seeded stream so a flag never
+ * changes how the play moves. Logged as a 'penalty' check; on a hit the flag is added to the play (one per player per foul).
+ */
+export function foulCheck(w: World, foul: Foul, a: Actor, base: number, inputs: Record<string, number> = {}): boolean {
+  const flags = (w.shared.flags ??= []) as Flag[];
+  if (flags.some(f => f.player === a.id && f.foul === foul)) return false;
+  const rng = (w.shared.flagRng ??= w.rng.fork('flags')) as Rng;
+  const p = clamp(base * foulScale(effective(a, 'discipline', { tags: w.tags })), 0, 0.9), hit = rng.chance(p);
+  if (!hit) return false;
+  const losX = 100 - ((w.shared.goalX as number | undefined) ?? 100);
+  const spotX = Math.round(losX + (foul === 'faceMask' ? w.carrier?.x ?? a.x : a.x));
+  flags.push({ foul, side: a.side, player: a.id, t: w.t, spotX });
+  w.log.add({ kind: 'penalty', actors: [a.id], inputs, chance: p, ok: false, outcome: `flag: ${foul}` });
+  w.events.push({ t: w.t, kind: 'flag', actor: a.id });
+  return true;
+}
+
+/** Fouls before the snap (false start, offside, delay of game), at most one; the play is not run after a dead-ball foul. */
+export function preSnapFouls(rng: Rng, offense: Actor[], defense: Actor[], ctx: RatingCtx & { road?: boolean; tempo?: boolean; losX: number }): Flag | null {
+  const flag = (foul: Foul, a: Actor): Flag => ({ foul, side: a.side, player: a.id, t: 0, spotX: ctx.losX });
+  for (const a of offense) {
+    const calm = (effective(a, 'discipline', ctx) + effective(a, 'composure', ctx)) / 2;
+    if (rng.chance(0.0011 * foulScale(calm) * (ctx.road ? 1.5 : 1))) return flag('falseStart', a);
+  }
+  for (const a of defense) if (rng.chance(0.0007 * foulScale(effective(a, 'discipline', ctx)))) return flag('offside', a);
+  const qb = offense.find(a => a.slot === 'QB');
+  if (qb && rng.chance(0.003 * foulScale(effective(qb, 'awareness', ctx)) * (ctx.tempo ? 2 : 1))) return flag('delay', qb);
+  return null;
+}
+
+const firstAndTen = (spot: number) => ({ down: 1 as const, distance: Math.min(10, 100 - spot) });
+
+/** Enforcement against the offense (it moves back, half the distance to its own goal) or the defense (forward, half the distance to the goal). */
+function enforceOne(s: GameState, o: DownOutcome, f: Flag): GameState {
+  const r = PENALTIES[f.foul], after = s.spot + Math.round(o.gain);
+  const base = r.spot === 'previous' ? s.spot : r.spot === 'succeeding' ? after : f.spotX;
+  if (f.side === 'O') {
+    const spot = Math.max(1, Math.round(base - Math.min(r.yards, base / 2)));
+    const distance = s.distance + (s.spot - spot);
+    if (distance <= 0) return { ...s, spot, ...firstAndTen(spot) };   // a spot foul behind a first-down gain still leaves a first down
+    return { ...s, phase: 'scrimmage', spot, down: r.lossOfDown ? Math.min(4, s.down + 1) as 1 | 2 | 3 | 4 : s.down, distance };
+  }
+  // Defensive pass interference: first down at the spot of the foul; in the end zone, at the 1.
+  const spot = f.foul === 'dpi' ? (f.spotX >= 100 ? 99 : Math.max(s.spot + 1, Math.min(99, f.spotX))) : Math.min(99, Math.round(base + Math.min(r.yards, (100 - base) / 2)));
+  const gained = spot - s.spot;
+  if (r.autoFirst || gained >= s.distance) return { ...s, phase: 'scrimmage', spot, ...firstAndTen(spot) };
+  return { ...s, phase: 'scrimmage', spot, distance: s.distance - gained };
+}
+
+/** The two results of a down with flags: accept (enforce the foul) or decline (the play stands). Fouls by both teams offset: replay the down. */
+export function enforce(s: GameState, outcome: DownOutcome, flags: Flag[]): { accept: GameState; decline: GameState } {
+  const played = applyScrimmage(s, outcome).state;
+  if (!flags.length) return { accept: played, decline: played };
+  if (flags.some(f => f.side === 'O') && flags.some(f => f.side === 'D')) return { accept: { ...s }, decline: { ...s } };
+  // Several fouls by one team: the offended team takes the costliest.
+  const worst = [...flags].sort((a, b) => (PENALTIES[b.foul].yards + (PENALTIES[b.foul].autoFirst ? 10 : 0) + (b.foul === 'dpi' ? 20 : 0)) - (PENALTIES[a.foul].yards + (PENALTIES[a.foul].autoFirst ? 10 : 0) + (a.foul === 'dpi' ? 20 : 0)))[0];
+  const accept = enforceOne(s, outcome, worst);
+  return { accept, decline: PENALTIES[worst.foul].deadBall ? accept : played };
+}
+
+/** The offended team's coach chooses by win probability, as he perceives it (noise σ = 0.06 × (1 − gameManagement/100)). */
+export function chooseAcceptance(coach: Coach, side: Side, options: { accept: GameState; decline: GameState }, rng: Rng): 'accept' | 'decline' {
+  const sd = 0.06 * (1 - coach.ratings.gameManagement / 100);
+  const a = winProbability(options.accept, side) + rng.normal(0, sd), d = winProbability(options.decline, side) + rng.normal(0, sd);
+  return a >= d ? 'accept' : 'decline';
+}
