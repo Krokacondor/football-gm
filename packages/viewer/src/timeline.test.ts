@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import type { PlayRecord, Recording } from '@fgm/sim';
+import { generateLeague } from '@fgm/people';
+import { decodeFrame, simulateGame, type GameRecord, type PlayRecord, type Recording } from '@fgm/sim';
 import { nextCamera, cameraTarget } from './camera.js';
 import { locate, positionsAt, scoreboardAt } from './timeline.js';
 
@@ -34,4 +35,43 @@ test('camera leads the ball toward the offense goal; reduced motion snaps', () =
   expect(nextCamera(10, 40, 0.016, true)).toBe(40); const c = nextCamera(10, 40, 0.016, false); expect(c).toBeGreaterThan(10); expect(c).toBeLessThan(40);
   // Reduced motion: hold still while the ball stays near the middle; cut only when it leaves the band.
   expect(nextCamera(30, 33, 0.016, true)).toBe(30); expect(nextCamera(30, 31, 0.016, true)).toBe(30);
+});
+
+const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+let cached: GameRecord | undefined;
+/** One full game (league seed 7), cached; the seed is one whose game has a late hurry-up or spike. */
+const fixtureGame = () => (cached ??= simulateGame({ league: generateLeague(7, 16), homeId: generateLeague(7, 16).teams[0].id, awayId: generateLeague(7, 16).teams[1].id, seed: FIXTURE_SEED }));
+const FIXTURE_SEED = 1;
+
+test('scoreboard shows quarter, clock and timeouts, and the clock runs during a play', () => {
+  const g = fixtureGame(), p = g.plays.find(x => x.phase === 'scrimmage' && x.clockBefore > x.clockAfter && x.frames.length)!;
+  const a = scoreboardAt(g, p.startT + 0.1), b = scoreboardAt(g, p.startT + p.duration - 0.1);
+  expect(a.quarter).toBe(p.quarter); expect(a.clock).toBeGreaterThan(b.clock!); expect(b.clock).toBeGreaterThanOrEqual(p.clockAfter);
+  expect(a.timeouts).toEqual(expect.objectContaining({ home: expect.any(Number), away: expect.any(Number) }));
+});
+test('after a huddle the picture pauses 1–2 s, then the next formation is already set: no walking', () => {
+  const g = fixtureGame(), h = g.plays.findIndex((p, i) => p.gap.kind === 'huddle' && p.frames.length && g.plays[i + 1]?.frames.length);
+  const end = g.plays[h].startT + g.plays[h].duration, next = g.plays[h + 1], gap = next.startT - end;
+  expect(gap).toBeGreaterThanOrEqual(1); expect(gap).toBeLessThanOrEqual(2);
+  const held = positionsAt(g, end + gap / 2), last = decodeFrame(g.plays[h].frames.at(-1)!);
+  for (let k = 0; k < 44; k++) expect(Math.abs(held.pos[k] - last.pos[k])).toBeLessThan(0.01);
+  const cut = positionsAt(g, next.startT - 0.01), f0 = decodeFrame(next.frames[0]);
+  for (let k = 0; k < 44; k++) expect(Math.abs(cut.pos[k] - f0.pos[k])).toBeLessThan(0.01);
+});
+test('hurry-up and spike gaps show players racing to the line, never faster than their sprint', () => {
+  const g = fixtureGame(), k = g.plays.findIndex(p => p.gap.kind === 'hurry' || p.gap.kind === 'spike');
+  if (k < 0) return;
+  const end = g.plays[k].startT + g.plays[k].duration, a = positionsAt(g, end + 0.2), b = positionsAt(g, end + 0.4);
+  const vmax = g.plays[k].gap.kind === 'spike' ? 8 : 6;
+  for (let i = 0; i < 22; i++) expect(Math.hypot(b.pos[2 * i] - a.pos[2 * i], b.pos[2 * i + 1] - a.pos[2 * i + 1]) / 0.2).toBeLessThanOrEqual(vmax + 0.01);
+  // Faster than the old 4 yd/s walk: somebody is racing.
+  expect(Math.max(...range(22).map(i => Math.hypot(b.pos[2 * i] - a.pos[2 * i], b.pos[2 * i + 1] - a.pos[2 * i + 1])))).toBeGreaterThan(4.5 * 0.2);
+});
+test('every hurry-up and spike race ends with the players set: nobody jumps at the snap', () => {
+  const g = fixtureGame();
+  g.plays.forEach((p, i) => {
+    if ((p.gap.kind !== 'hurry' && p.gap.kind !== 'spike') || !p.frames.length || !g.plays[i + 1]) return;
+    const snap = g.plays[i + 1].startT, a = positionsAt(g, snap - 0.01), b = positionsAt(g, snap + 0.001);
+    for (let k = 0; k < 44; k++) expect(Math.abs(a.pos[k] - b.pos[k]), `${p.gap.kind} after record ${i}`).toBeLessThan(0.2);
+  });
 });

@@ -371,6 +371,15 @@ export function simulateGame(o: GameOptions): GameRecord {
     else snap();
   }
 
+  // A hurry-up or the race to spike lasts until the furthest player has reached his spot in the next formation.
+  plays.forEach((p, i) => {
+    if ((p.gap.kind !== 'hurry' && p.gap.kind !== 'spike') || !p.frames.length) return;
+    const next = plays.slice(i + 1).find(q => q.frames.length);
+    if (!next) return;
+    const last = p.frames.at(-1)!, first = next.frames[0], from = new Map(p.actors.map((a, k) => [a.playerId, k]));
+    const travel = Math.max(0, ...next.actors.map((a, k) => { const j = from.get(a.playerId); return j === undefined ? 0 : Math.hypot(first[2 * k] - last[2 * j], first[2 * k + 1] - last[2 * j + 1]) / 20; }));
+    p.gap = { kind: p.gap.kind, seconds: gapSeconds(p.gap.kind, travel) };
+  });
   // Broadcast timeline: each record starts after the previous one's play and gap.
   let t = 0;
   for (const p of plays) { p.startT = Math.round(t * 1000) / 1000; t += p.duration + p.gap.seconds; }

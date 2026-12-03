@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
-<title>Scrimmage viewer</title>
+<title>Game viewer</title>
 <style>
   /* Neutral working theme; the visual identity pass (Impeccable) comes later. */
   * { box-sizing: border-box; }
@@ -16,6 +16,9 @@
   .score { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 1.6em; text-align: center; }
   .name { color: #aeb9bf; font-size: 13px; }
   #situation { font-weight: 700; }
+  #clock { font-weight: 800; font-variant-numeric: tabular-nums; background: #222a30; border-radius: 4px; padding: 2px 8px; }
+  .tos { color: #ffd23f; font-size: 11px; letter-spacing: 2px; }
+  #card { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); padding: 14px 26px; border-radius: 8px; background: #0b0e10ee; border: 1px solid #39454e; font-size: 22px; font-weight: 800; letter-spacing: .02em; text-align: center; }
   #possession, #call { color: #aeb9bf; }
   .tag { margin-left: auto; font-size: 12px; color: #8a979e; border: 1px solid #33404a; border-radius: 4px; padding: 2px 6px; }
   main { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
@@ -45,14 +48,14 @@
 </head>
 <body>
 <header>
-  <div class="team"><span class="chip" id="home-chip">HOME</span><span class="score" id="home-score">0</span><span class="name" id="home-name"></span></div>
-  <div class="team"><span class="chip" id="away-chip">AWAY</span><span class="score" id="away-score">0</span><span class="name" id="away-name"></span></div>
-  <span id="situation">1st & 10</span><span id="possession"></span><span id="call"></span>
-  <span class="tag">Scrimmage · plan C</span>
+  <div class="team"><span class="chip" id="home-chip">HOME</span><span class="score" id="home-score">0</span><span class="name" id="home-name"></span><span class="tos" id="home-timeouts"></span></div>
+  <div class="team"><span class="chip" id="away-chip">AWAY</span><span class="score" id="away-score">0</span><span class="name" id="away-name"></span><span class="tos" id="away-timeouts"></span></div>
+  <span id="clock" hidden></span><span id="situation">1st & 10</span><span id="possession"></span><span id="call"></span>
+  <span class="tag">Game · plan D</span>
 </header>
 <main>
   <div id="stage"><canvas id="field" aria-label="Field view: home team circles have solid rings, away team circles dashed rings; the ball carrier has a gold ring"></canvas>
-    <div id="status" role="status" hidden></div><div id="banner" role="status" hidden></div></div>
+    <div id="status" role="status" hidden></div><div id="banner" role="status" hidden></div><div id="card" role="status" hidden></div></div>
   <aside>
     <h2 class="checks-panel">Checks this play</h2><ol id="checks" class="checks-panel" aria-live="off"></ol>
     <h2>Play-by-play</h2><ol id="pbp"></ol>

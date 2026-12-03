@@ -1,12 +1,13 @@
 import type { Recording } from '@fgm/sim';
 import { cameraTarget, nextCamera } from './camera.js';
 import { drawScene } from './draw.js';
-import { locate, positionsAt, scoreboardAt, totalDuration } from './timeline.js';
+import { cardAt, clockText, locate, positionsAt, scoreboardAt, totalDuration } from './timeline.js';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $('field') as HTMLCanvasElement, ctx = canvas.getContext('2d')!;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const ord = (n: number) => ['1st', '2nd', '3rd', '4th'][n - 1] ?? `${n}th`;
+const UNIT: Record<string, string> = { kickoff: 'Kickoff', punt: 'Punt', fieldGoal: 'Field goal', try: 'Try' };
 const spot = (x: number, offense: 'home' | 'away', rec: Recording) => {
   const own = offense === 'home' ? x : 100 - x;
   if (own === 50) return 'midfield';
@@ -24,7 +25,7 @@ async function load(): Promise<void> {
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
     rec = await res.json() as Recording;
   } catch (e) {
-    $('status').textContent = `Could not load ${name}: ${(e as Error).message}. Create one with: npm run lab -- scrimmage`;
+    $('status').textContent = `Could not load ${name}: ${(e as Error).message}. Create one with: npm run lab -- scrimmage (or game)`;
     $('status').hidden = false; return;
   }
   end = totalDuration(rec);
@@ -46,8 +47,12 @@ function frame(now: number): void {
   const r = canvas.getBoundingClientRect(), dpr = devicePixelRatio || 1;
   if (canvas.width !== Math.round(r.width * dpr) || canvas.height !== Math.round(r.height * dpr)) { canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawScene(ctx, r.width, r.height, rec, view, cam, { losX: board.losX, firstDownX: board.firstDownX });
+  const upcoming = rec.plays[loc.phase === 'play' ? loc.playIndex : loc.playIndex + 1], kick = upcoming?.kind === 'special' ? upcoming : undefined;
+  drawScene(ctx, r.width, r.height, rec, view, cam, { losX: board.losX, firstDownX: kick ? -1 : board.firstDownX });
   updateText(board, loc.playIndex, loc.phase === 'play' ? loc.local : Infinity);
+  if (kick) $('situation').textContent = `${UNIT[kick.phase ?? ''] ?? 'Special teams'} · ${spot(kick.losX, kick.offense, rec)}`;
+  const card = cardAt(rec, t), cardEl = $('card');
+  if (card) { cardEl.textContent = card; cardEl.hidden = false; } else cardEl.hidden = true;
   ($('scrub') as HTMLInputElement).value = String(t);
   $('play').textContent = playing ? 'Pause' : 'Play';
   requestAnimationFrame(frame);
@@ -57,8 +62,14 @@ function updateText(b: ReturnType<typeof scoreboardAt>, playIndex: number, local
   $('home-score').textContent = String(b.home); $('away-score').textContent = String(b.away);
   $('situation').textContent = `${ord(b.down)} & ${b.distance >= 100 - (b.offense === 'home' ? b.losX : 100 - b.losX) ? 'Goal' : b.distance} · ${spot(b.losX, b.offense, rec)}`;
   $('possession').textContent = `${(b.offense === 'home' ? rec.home : rec.away).abbreviation} ball`;
+  const clockEl = $('clock');
+  if (b.quarter !== undefined && b.clock !== undefined) {
+    clockEl.textContent = `${b.quarter > 4 ? 'OT' : ord(b.quarter)} · ${clockText(b.clock)}`; clockEl.hidden = false;
+    if (b.timeouts) for (const side of ['home', 'away'] as const) { const n = b.timeouts[side]; const el = $(`${side}-timeouts`); el.textContent = '●'.repeat(n) + '○'.repeat(Math.max(0, 3 - n)); el.title = `${n} timeout${n === 1 ? '' : 's'} left`; }
+  } else clockEl.hidden = true;
   const p = rec.plays[playIndex];
-  $('call').textContent = p.kind === 'abstractPunt' ? 'Punt (stand-in)' : `${p.offenseCall.name} vs ${p.defenseCall.name}`;
+  $('call').textContent = p.kind === 'abstractPunt' ? 'Punt (stand-in)' : p.kind === 'special' ? `${UNIT[p.phase ?? ''] ?? 'Special teams'}: ${p.offenseCall.name} vs ${p.defenseCall.name}`
+    : p.kind === 'marker' ? '' : p.defenseCall.name ? `${p.offenseCall.name} vs ${p.defenseCall.name}` : p.offenseCall.name;
   const banner = $('banner');
   if (p.kind === 'abstractPunt' && Number.isFinite(local)) { banner.textContent = p.summary; banner.hidden = false; } else banner.hidden = true;
   const doneThrough = Number.isFinite(local) ? playIndex - 1 : playIndex;

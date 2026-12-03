@@ -42,6 +42,18 @@ export function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, r
     ctx.font = `700 ${Math.max(9, Math.round(r * (label.length > 1 ? 0.95 : 1.1)))}px system-ui, 'Segoe UI', sans-serif`;
     ctx.fillText(label, x, y + 0.5);
   });
+  // Kick and pass arcs: the ball's recent flight, lifted by its height like the ball itself.
+  if (view.trail.length > 1) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 2; ctx.setLineDash([4, 5]); ctx.beginPath();
+    view.trail.forEach(([x, y, z], i) => { const px = X(x), py = Y(y) - Math.max(0, z - 1) * S * 0.35; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+  // Penalty flags where the fouls were called.
+  for (const [fx, fy] of view.flags) {
+    const x = X(fx), y = Y(fy) + r * 2.4, fw = S * 1.4, fh = S * 0.95;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x - fw / 2 + 2, y - fh / 2 + 3, fw, fh);
+    ctx.fillStyle = '#ffd400'; ctx.strokeStyle = '#1a1500'; ctx.lineWidth = 1.5; ctx.fillRect(x - fw / 2, y - fh / 2, fw, fh); ctx.strokeRect(x - fw / 2, y - fh / 2, fw, fh);
+  }
   const [bx, by, bz] = view.ball, lift = Math.max(0, bz - 1) * S * 0.35, grow = 1 + Math.max(0, bz) * 0.06;
   ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(X(bx), Y(by), S * 0.4, S * 0.26, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#8a4b22'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2;
