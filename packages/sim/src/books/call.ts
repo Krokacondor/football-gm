@@ -1,0 +1,53 @@
+import type { Rng } from '@fgm/core';
+import type { Coach } from '@fgm/people';
+import { clamp } from '../checks.js';
+import { frontOf } from '../playbook/core.js';
+import type { DefenseCall, Library, OffensePlay, Personnel } from '../playbook/schema.js';
+import { personnelAnswer, type Situation } from '../playbook/situations.js';
+import type { GamePlan } from './gameplan.js';
+import { defenseTaste, offenseTaste, tasteScore } from './taste.js';
+
+/** Weighted pick by exp(score). */
+function weighted<T>(rng: Rng, xs: T[], score: (x: T) => number): T {
+  const w = xs.map(x => Math.exp(score(x))), tot = w.reduce((a, b) => a + b, 0);
+  let r = rng.next() * tot;
+  for (let k = 0; k < xs.length; k++) { r -= w[k]; if (r <= 0) return xs[k]; }
+  return xs[xs.length - 1];
+}
+/** The first non-empty candidate list in fallback order. */
+const firstNonEmpty = <T>(...lists: T[][]): T[] => lists.find(l => l.length > 0) ?? [];
+
+/** Call an offensive play from this week's plan: run or pass by the coordinator's rate and the situation, then a play that fits, weighted by taste. */
+export function callOffensePlan(rng: Rng, coach: Coach, plan: GamePlan, s: Situation, lib: Library, losY: number): { play: OffensePlay; flip: boolean } {
+  let pass = coach.preferences.passRate;
+  if (s.down >= 3 && s.distance >= 7) pass += 0.3;
+  if (s.down >= 3 && s.distance <= 2) pass -= 0.25;
+  if (s.down === 1 && s.distance >= 10) pass -= 0.03;
+  if (s.zone === 'goalLine') pass -= 0.15;
+  if (s.zone === 'backedUp') pass -= 0.1;
+  const kind = rng.chance(clamp(pass, 0.1, 0.9)) ? 'pass' : 'run';
+  const by = new Map(lib.offense.map(p => [p.id, p])), all = plan.playIds.map(id => by.get(id)!).filter(Boolean);
+  const fits = (p: OffensePlay, x: string) => p.fits?.includes(x as never) ?? false;
+  const mine = all.filter(p => p.kind === kind);
+  const cands = firstNonEmpty(
+    mine.filter(p => fits(p, s.primary) && (!s.zone || fits(p, s.zone)) && (!s.twoMinute || fits(p, 'twoMinute'))),
+    mine.filter(p => fits(p, s.primary)), s.zone ? mine.filter(p => fits(p, s.zone!)) : [], mine.filter(p => fits(p, 'firstDown')), mine, all);
+  const taste = offenseTaste(coach), play = weighted(rng, cands, p => tasteScore(p, taste, lib));
+  const flip = losY > 0.5 ? true : losY < -0.5 ? false : rng.chance(0.5);   // strength toward the wide side of the field
+  return { play, flip };
+}
+
+const answerFor = (p: Personnel): 'heavy' | 'regular' | 'light' => (['13', '21', '22', '23'].includes(p) ? 'heavy' : ['11', '12'].includes(p) ? 'regular' : 'light');
+
+/** Call a defense from this week's plan: fit the situation and the offense's personnel, pressure and man at the coordinator's rates, weighted by taste. */
+export function callDefensePlan(rng: Rng, coach: Coach, plan: GamePlan, s: Situation, personnel: Personnel, lib: Library): DefenseCall {
+  const by = new Map(lib.defense.map(d => [d.id, d])), all = plan.playIds.map(id => by.get(id)!).filter(Boolean), ans = answerFor(personnel);
+  const answers = (d: DefenseCall) => personnelAnswer(frontOf(lib, d)).includes(ans), fits = (d: DefenseCall, x: string) => d.fits?.includes(x as never) ?? false;
+  const pool = firstNonEmpty(all.filter(d => fits(d, s.def) && answers(d)), all.filter(answers), all.filter(d => fits(d, s.def)), all.filter(d => fits(d, 'base')), all);
+  const p = coach.preferences, blitz = clamp((p.blitz / 250) * (s.down >= 3 && s.distance >= 7 ? 1.3 : 1), 0, 0.6);
+  const pressure = pool.filter(d => d.family === 'pressure'), cover = pool.filter(d => d.family !== 'pressure');
+  let cands = rng.chance(blitz) ? firstNonEmpty(pressure, cover) : firstNonEmpty(cover, pressure);
+  if (cands === cover) { const man = cover.filter(d => d.tags.includes('man')), zone = cover.filter(d => !d.tags.includes('man')); cands = rng.chance(p.manShare * 0.5) ? firstNonEmpty(man, zone) : firstNonEmpty(zone, man); }
+  const taste = defenseTaste(coach);
+  return weighted(rng, cands, d => tasteScore(d, taste, lib));
+}

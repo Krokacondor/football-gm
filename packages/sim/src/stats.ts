@@ -1,6 +1,6 @@
 import { createRng } from '@fgm/core';
 import { generateLeague, type Team } from '@fgm/people';
-import { callDefense, callOffense } from './calls.js';
+import { callCoreDefense, callCoreOffense } from './calls.js';
 import { CORE_LIBRARY } from './playbook/core.js';
 import { simulatePlay } from './play.js';
 
@@ -24,7 +24,7 @@ export async function playStats(n: number, seed: number, tweak: (t: Team) => Tea
     if (i % 50 === 0) await new Promise<void>(r => setImmediate(r));
     const a = rng.int(0, teams.length - 1); let b = rng.int(0, teams.length - 2); if (b >= a) b++;
     const off = teams[a], def = teams[b], losY = rng.pick([-3.08, 0, 3.08]);
-    const oc = callOffense(rng, coach(off, 'OC'), 1, 10, CORE_LIBRARY, losY), dc = callDefense(rng, coach(def, 'DC'), 1, 10, CORE_LIBRARY);
+    const oc = callCoreOffense(rng, coach(off, 'OC'), 1, 10, CORE_LIBRARY, losY), dc = callCoreDefense(rng, coach(def, 'DC'), 1, 10, CORE_LIBRARY);
     const r = simulatePlay({ offense: off, defense: def, play: oc.play, call: dc, flip: oc.flip, losX: 30, losY, down: 1, distance: 10, fatigue: new Map(), library: CORE_LIBRARY, seed: rng.int(1, 2 ** 31) });
     const o = r.outcome;
     (byPlay[oc.play.id] ??= { n: 0, yards: 0 }).n++; byPlay[oc.play.id].yards += o.yards;

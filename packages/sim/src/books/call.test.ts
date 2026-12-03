@@ -1,0 +1,49 @@
+import { beforeAll, expect, test, vi } from 'vitest';
+import { createRng } from '@fgm/core';
+import { generateLeague } from '@fgm/people';
+import { frontOf } from '../playbook/core.js';
+import { LIBRARY } from '../playbook/library/index.js';
+import type { Personnel } from '../playbook/schema.js';
+import { situationOf } from '../playbook/situations.js';
+import { callDefensePlan, callOffensePlan } from './call.js';
+import { buildGamePlan, type GamePlan } from './gameplan.js';
+import { generatePlaybook } from './playbook.js';
+import { scoutFromCoach } from './scout.js';
+
+vi.setConfig({ testTimeout: 60000 });
+const L = generateLeague(7, 16), OCs = L.teams.map(t => L.coaches.find(c => c.id === t.coachIds.OC)!), DCs = L.teams.map(t => L.coaches.find(c => c.id === t.coachIds.DC)!);
+const plans: { offense: GamePlan; defense: GamePlan }[] = [];
+beforeAll(() => {
+  for (const [i, t] of L.teams.entries()) {
+    const j = (i + 1) % L.teams.length, sc = scoutFromCoach(OCs[j], DCs[j]);
+    const mk = (side: 'offense' | 'defense') => { const coach = side === 'offense' ? OCs[i] : DCs[i];
+      return buildGamePlan({ book: generatePlaybook(coach, side, LIBRARY), coach, team: t, opponent: sc, opponentId: L.teams[j].id, previous: null, usage: {}, week: 1, lib: LIBRARY }); };
+    plans.push({ offense: mk('offense'), defense: mk('defense') });
+  }
+});
+const rng = createRng(42);
+function passShare(down: number, distance: number): number {
+  let n = 0; for (let k = 0; k < 2000; k++) { const i = k % 16; if (callOffensePlan(rng, OCs[i], plans[i].offense, situationOf({ down, distance, losX: 40 }), LIBRARY, 0).play.kind === 'pass') n++; }
+  return n / 2000;
+}
+function groupShare(personnel: Personnel[], groups: string[]): number {
+  let n = 0; for (let k = 0; k < 2000; k++) { const i = k % 16, c = callDefensePlan(rng, DCs[i], plans[i].defense, situationOf({ down: 1 + (k % 3), distance: 10, losX: 40 }), personnel[k % personnel.length], LIBRARY);
+    if (groups.includes(frontOf(LIBRARY, c).group)) n++; }
+  return n / 2000;
+}
+
+test('every situation returns a play from the plan, for every team', () => {
+  for (const [i] of L.teams.entries()) for (const down of [1, 2, 3, 4]) for (const distance of [1, 5, 10]) for (const losX of [2, 50, 85, 99]) {
+    const s = situationOf({ down, distance: Math.min(distance, 100 - losX), losX }), r = callOffensePlan(createRng(i + down), OCs[i], plans[i].offense, s, LIBRARY, 0);
+    expect(plans[i].offense.playIds).toContain(r.play.id);
+    expect(plans[i].defense.playIds).toContain(callDefensePlan(createRng(i), DCs[i], plans[i].defense, s, r.play.personnel!, LIBRARY).id);
+  }
+});
+test('3rd and 10 passes far more than 1st and 10', () => { expect(passShare(3, 10) - passShare(1, 10)).toBeGreaterThanOrEqual(0.2); });
+test('defense matches personnel: light vs 10/00, heavy vs 22/23 in 80%', () => {
+  expect(groupShare(['10', '00'], ['nickel', 'dime'])).toBeGreaterThanOrEqual(0.8); expect(groupShare(['22', '23'], ['base', 'goalLine'])).toBeGreaterThanOrEqual(0.8);
+});
+test('goal-line situations call short-yardage or goal-line plays most of the time', () => {
+  let n = 0; for (let k = 0; k < 400; k++) { const i = k % 16, p = callOffensePlan(rng, OCs[i], plans[i].offense, situationOf({ down: 3, distance: 1, losX: 99 }), LIBRARY, 0).play; if (p.fits!.includes('goalLine')) n++; }
+  expect(n / 400).toBeGreaterThanOrEqual(0.7);
+});

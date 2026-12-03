@@ -8,7 +8,7 @@ export type DefSituation = typeof DEF_SITUATIONS[number];
 export const BEATS = ['man', 'zone', 'blitz', 'c2', 'c3', 'c4', 'press', 'lightBox', 'heavyBox'] as const;
 export type Beat = typeof BEATS[number];
 
-export interface Situation { primary: OffSituation; zone: 'redZone' | 'goalLine' | 'backedUp' | null; twoMinute: boolean; def: DefSituation }
+export interface Situation { primary: OffSituation; zone: 'redZone' | 'goalLine' | 'backedUp' | null; twoMinute: boolean; def: DefSituation; down: number; distance: number }
 
 /** Classify a snap: down-and-distance, field zone, clock, and the matching defensive situation. */
 export function situationOf(s: { down: number; distance: number; losX: number; twoMinute?: boolean }): Situation {
@@ -18,7 +18,7 @@ export function situationOf(s: { down: number; distance: number; losX: number; t
   const twoMinute = s.twoMinute ?? false;
   const def: DefSituation = zone === 'goalLine' ? 'goalLine' : twoMinute ? 'twoMinute' : zone === 'redZone' ? 'redZone'
     : primary === 'thirdShort' ? 'shortYardage' : primary === 'thirdLong' || primary === 'thirdMedium' || primary === 'secondLong' ? 'passDown' : 'base';
-  return { primary, zone, twoMinute, def };
+  return { primary, zone, twoMinute, def, down, distance: d };
 }
 
 const VERTICAL: RouteName[] = ['go', 'seam', 'fade', 'wheel', 'sluggo', 'postCorner', 'post', 'corner'];

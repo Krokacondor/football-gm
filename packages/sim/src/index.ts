@@ -33,4 +33,5 @@ export * from './books/playbook.js';
 export * from './books/fit.js';
 export * from './books/scout.js';
 export * from './books/changes.js';
+export * from './books/call.js';
 export { buildGamePlan, validateGamePlan, planRequirements, PLAN_SIZE, PLAN_MIN, type GamePlan } from './books/gameplan.js';
