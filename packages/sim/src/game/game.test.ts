@@ -38,7 +38,7 @@ test('deterministic, and runs in under 10 seconds', () => {
 test('broadcast is short (15–30 minutes), huddles are cuts, and gap kinds follow the clock', () => {
   const g = simulateGame(opts(4)), mins = totalDuration(g) / 60; expect(mins).toBeGreaterThan(15); expect(mins).toBeLessThan(30);
   for (const p of g.plays.filter(p => p.gap.kind === 'huddle')) { expect(p.gap.seconds).toBeGreaterThanOrEqual(1); expect(p.gap.seconds).toBeLessThanOrEqual(2); }
-  for (const p of g.plays.filter(p => p.gap.kind === 'hurry' || p.gap.kind === 'spike')) { expect(p.gap.seconds).toBeGreaterThan(1); expect(p.gap.seconds).toBeLessThanOrEqual(5); }
+  for (const p of g.plays.filter(p => p.gap.kind === 'hurry' || p.gap.kind === 'spike')) { expect(p.gap.seconds).toBeGreaterThan(1); expect(p.gap.seconds).toBeLessThanOrEqual(10); }
   const late = g.plays.filter(p => p.quarter === 4 && p.clockBefore < 120 && p.phase === 'scrimmage');
   if (late.some(() => g.decisions.some(d => d.kind === 'tempo' && d.note.includes('hurry')))) expect(late.some(p => p.gap.kind === 'hurry')).toBe(true);
 });

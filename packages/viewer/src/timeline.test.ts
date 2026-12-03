@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 import { generateLeague } from '@fgm/people';
 import { decodeFrame, simulateGame, type GameRecord, type PlayRecord, type Recording } from '@fgm/sim';
 import { nextCamera, cameraTarget } from './camera.js';
@@ -42,6 +42,8 @@ let cached: GameRecord | undefined;
 /** One full game (league seed 7), cached; the seed is one whose game has a late hurry-up or spike. */
 const fixtureGame = () => (cached ??= simulateGame({ league: generateLeague(7, 16), homeId: generateLeague(7, 16).teams[0].id, awayId: generateLeague(7, 16).teams[1].id, seed: FIXTURE_SEED }));
 const FIXTURE_SEED = 1;
+// Simulating the game takes a few seconds alone and much longer under a loaded full-suite run.
+beforeAll(() => { fixtureGame(); }, 120000);
 
 test('scoreboard shows quarter, clock and timeouts, and the clock runs during a play', () => {
   const g = fixtureGame(), p = g.plays.find(x => x.phase === 'scrimmage' && x.clockBefore > x.clockAfter && x.frames.length)!;
