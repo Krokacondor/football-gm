@@ -12,11 +12,13 @@ export interface OffenseTaste { pass: number; deep: number; quick: number; playA
 /** A coordinator's hidden defensive leanings, each −1…1, and the front family they build from. */
 export interface DefenseTaste { blitz: number; man: number; press: number; light: number; spy: number; scheme: '4-3' | '3-4'; template: Record<string, number> }
 
+/** A coach's private seed key: id plus generated identity, so the same roster slot in another league gets different hidden leanings. */
+export const coachKey = (c: Coach): string => `${c.id}:${c.firstName} ${c.lastName}:${c.age}:${JSON.stringify(c.preferences)}`;
 const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
 const pref = (v: number) => clamp1((v - 50) / 30);
 
 export function offenseTaste(c: Coach): OffenseTaste {
-  const p = c.preferences, rng = createRng(0).fork(`taste:${c.id}`), n = (sd: number) => clamp1(rng.normal(0, sd));
+  const p = c.preferences, rng = createRng(0).fork(`taste:${coachKey(c)}`), n = (sd: number) => clamp1(rng.normal(0, sd));
   const heavy = n(0.5), zone = n(0.5);
   return {
     pass: clamp1((p.passRate - 0.55) * 4), deep: clamp1(pref(p.deepShots) * 0.75 + pref(p.aggression) * 0.35), quick: pref(p.tempo), playAction: pref(p.playAction), motion: pref(p.motion),
@@ -26,7 +28,7 @@ export function offenseTaste(c: Coach): OffenseTaste {
 }
 
 export function defenseTaste(c: Coach): DefenseTaste {
-  const p = c.preferences, rng = createRng(0).fork(`taste:${c.id}`), n = (sd: number) => clamp1(rng.normal(0, sd));
+  const p = c.preferences, rng = createRng(0).fork(`taste:${coachKey(c)}`), n = (sd: number) => clamp1(rng.normal(0, sd));
   return { blitz: pref(p.blitz), man: clamp1((p.manShare - 0.5) * 3.3), press: n(0.5), light: n(0.5), spy: n(0.5), scheme: c.defensiveFront,
     template: Object.fromEntries(CALL_TEMPLATES.map(t => [t.id, clamp1(rng.normal(0, 0.6))])) };
 }

@@ -58,20 +58,26 @@ const SLOT_POS: Record<string, Position> = { LE: 'EDGE', RE: 'EDGE', DT1: 'IDL',
   LOLB: 'EDGE', ROLB: 'EDGE', CB1: 'CB', CB2: 'CB', NB: 'CB', FS: 'S', SS: 'S' };
 const ROLE_POS: Record<FrontRole, Position[]> = { DL: ['IDL', 'EDGE'], EDGE: ['EDGE', 'LB'], LB: ['LB'], CB: ['CB', 'S'], NB: ['CB', 'S'], DB: ['CB', 'S'], S: ['S', 'CB'] };
 
-/** Slots the depth chart names draw from it; the rest take the best available player at the role's positions. No player is used twice. */
+/** Positions a front slot wants, best first: ends (technique 5+) want edge rushers, interior linemen want tackles. */
+function wantedPositions(s: Front['slots'][number]): Position[] {
+  if (s.role === 'DL') return s.technique >= 5 ? ['EDGE', 'IDL'] : ['IDL', 'EDGE'];
+  return ROLE_POS[s.role];
+}
+
+/** A slot draws from the depth chart only when the chart's player at that name plays the position the front wants there; the rest take the best available player at the wanted positions. No player is used twice. */
 export function defenseLineup(team: Team, front: Front, fatigue: ReadonlyMap<string, number>): Map<string, Player> {
   const d = team.depth.defense, take = filler(team, fatigue), m = new Map<string, Player>();
   const is34 = 'NT' in d, used = new Set<string>();
-  const charted = front.slots.filter(s => s.slot in d), open = front.slots.filter(s => !(s.slot in d));
-  for (const s of charted) {
-    const pos = is34 && (s.slot === 'LE' || s.slot === 'RE') ? 'IDL' : SLOT_POS[s.slot] ?? ROLE_POS[s.role][0];
-    const p = take(d[s.slot], pos); m.set(s.slot, p); used.add(p.id);
+  const chartPos = (slot: string): Position | undefined => (is34 && (slot === 'LE' || slot === 'RE') ? 'IDL' : SLOT_POS[slot]);
+  const charted = front.slots.filter(s => s.slot in d && chartPos(s.slot) === wantedPositions(s)[0]), open = front.slots.filter(s => !charted.includes(s));
+  for (const s of charted) { const p = take(d[s.slot], chartPos(s.slot)!); m.set(s.slot, p); used.add(p.id); }
+  // Ends and edge slots first, so edge rushers are not used up as linebackers.
+  const order = (s: Front['slots'][number]) => (s.role === 'EDGE' || (s.role === 'DL' && s.technique >= 5) ? 0 : 1);
+  for (const s of [...open].sort((a, b) => order(a) - order(b))) {
+    const want = wantedPositions(s);
+    const ranked = team.players.filter(p => !used.has(p.id) && want.includes(p.position))
+      .sort((a, b) => want.indexOf(a.position) - want.indexOf(b.position) || overall(b.ratings, b.position) - overall(a.ratings, a.position) || a.id.localeCompare(b.id));
+    const p = take(ranked.map(x => x.id), want[0]); m.set(s.slot, p); used.add(p.id);
   }
-  for (const s of open) {
-    const order = ROLE_POS[s.role];
-    const ranked = team.players.filter(p => !used.has(p.id) && order.includes(p.position))
-      .sort((a, b) => order.indexOf(a.position) - order.indexOf(b.position) || overall(b.ratings, b.position) - overall(a.ratings, a.position) || a.id.localeCompare(b.id));
-    const p = take(ranked.map(x => x.id), order[0]); m.set(s.slot, p); used.add(p.id);
-  }
-  return m;
+  return new Map(front.slots.map(s => [s.slot, m.get(s.slot)!]));
 }

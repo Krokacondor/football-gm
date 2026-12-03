@@ -7,7 +7,7 @@ import { rosterFit, type RosterFit } from './fit.js';
 import type { Playbook } from './playbook.js';
 import type { OpponentScout, UsageSummary } from './scout.js';
 export { isSuccess } from './scout.js';
-import { defenseTaste, offenseTaste, tasteScore } from './taste.js';
+import { coachKey, defenseTaste, offenseTaste, tasteScore } from './taste.js';
 
 /** The plays a coordinator will call this week; only these can be called in the game. */
 export interface GamePlan { side: 'offense' | 'defense'; coachId: string; week: number; opponentId: string | null; playIds: string[]; notes: string[] }
@@ -83,7 +83,7 @@ function notesFor(side: 'offense' | 'defense', s: OpponentScout | null): string[
 
 /** Build this week's plan from the book: carry part of last week forward (stubborn coaches more), then score the rest by taste, roster, matchup and results. */
 export function buildGamePlan(i: { book: Playbook; coach: Coach; team: Team; opponent: OpponentScout | null; opponentId: string | null; previous: GamePlan | null; usage: UsageSummary; week: number; lib: Library }): GamePlan {
-  const { book, coach, lib } = i, side = book.side, rng = createRng(0).fork(`plan:${coach.id}:${i.week}:${i.opponentId}`);
+  const { book, coach, lib } = i, side = book.side, rng = createRng(0).fork(`plan:${coachKey(coach)}:${i.week}:${i.opponentId}`);
   const [lo, hi] = PLAN_SIZE[side], size = rng.int(lo, hi);
   const inBook = new Set(book.playIds);
   const byId = side === 'offense' ? new Map(lib.offense.map(p => [p.id, p as OffensePlay | DefenseCall])) : new Map(lib.defense.map(d => [d.id, d as OffensePlay | DefenseCall]));

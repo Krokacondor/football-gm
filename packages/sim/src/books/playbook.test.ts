@@ -4,6 +4,7 @@ import { frontOf } from '../playbook/core.js';
 import { LIBRARY } from '../playbook/library/index.js';
 import { byId, dById, meanJaccard, pearson } from '../testkit.js';
 import { generatePlaybook, validatePlaybook } from './playbook.js';
+import { offenseTaste } from './taste.js';
 
 vi.setConfig({ testTimeout: 60000 });
 const L = generateLeague(7, 16), OCs = L.teams.map(t => L.coaches.find(c => c.id === t.coachIds.OC)!), DCs = L.teams.map(t => L.coaches.find(c => c.id === t.coachIds.DC)!);
@@ -20,4 +21,10 @@ test('validatePlaybook rejects over-cap, unknown ids and gaps', () => {
   expect(validatePlaybook({ ...books[0], playIds: [...new Set([...books[0].playIds, ...LIBRARY.offense.map(p => p.id)])].slice(0, 301) }, LIBRARY).join()).toMatch(/cap/);
   expect(validatePlaybook({ ...books[0], playIds: ['nope'] }, LIBRARY).join()).toMatch(/unknown/);
   expect(validatePlaybook({ ...books[0], playIds: books[0].playIds.filter(id => !byId(id).fits!.includes('goalLine')) }, LIBRARY).join()).toMatch(/goalLine/);
+});
+test('hidden tastes differ between leagues for the same coach slot (final review)', () => {
+  const A = generateLeague(1, 16), B = generateLeague(999, 16), oc = (L2: typeof A) => L2.coaches.find(c => c.id === L2.teams[1].coachIds.OC)!;
+  expect(oc(A).id).toBe(oc(B).id);
+  expect(offenseTaste(oc(A)).concept).not.toEqual(offenseTaste(oc(B)).concept);
+  expect(meanJaccard([generatePlaybook(oc(A), 'offense', LIBRARY), generatePlaybook(oc(B), 'offense', LIBRARY)])).toBeLessThan(0.65);
 });

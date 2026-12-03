@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { generateLeague } from '@fgm/people';
+import { generateLeague, overall } from '@fgm/people';
 import { defenseLineup } from './actors.js';
 import { FRONTS } from './playbook/library/fronts.js';
 import { CORE_LIBRARY, frontOf } from './playbook/core.js';
@@ -43,5 +43,15 @@ test('goal-line and bear fronts run a play without error', () => {
     expect(r.outcome.end).not.toBe('timeout');
     const r2 = runOn(withFront(CORE_LIBRARY, call, front), 'dagger-trips', call, 3);
     expect(r2.outcome.end).not.toBe('timeout');
+  }
+});
+
+test('end and edge slots go to the best edge rushers, whatever the depth chart\'s scheme (final review)', () => {
+  for (const front of FRONTS) for (const team of [t43, t34]) {
+    const m = defenseLineup(team, front, new Map());
+    const ends = front.slots.filter(s => s.role === 'EDGE' || (s.role === 'DL' && s.technique >= 5));
+    const edges = team.players.filter(p => p.position === 'EDGE').sort((a, b) => overall(b.ratings, 'EDGE') - overall(a.ratings, 'EDGE'));
+    const want = edges.slice(0, Math.min(ends.length, edges.length)).map(p => p.id), on = new Set([...m.values()].map(p => p.id));
+    for (const id of want) expect(on.has(id), `${front.id} ${'NT' in team.depth.defense ? '3-4' : '4-3'} chart benches EDGE ${id}`).toBe(true);
   }
 });

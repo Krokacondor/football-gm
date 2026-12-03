@@ -5,7 +5,7 @@ import { rosterFit, type RosterFit } from './fit.js';
 import { rosterTerm } from './gameplan.js';
 import { BOOK_CAP, eligible, validatePlaybook, type Playbook } from './playbook.js';
 import type { UsageSummary } from './scout.js';
-import { defenseTaste, offenseTaste, tasteScore } from './taste.js';
+import { coachKey, defenseTaste, offenseTaste, tasteScore } from './taste.js';
 
 /** A logged playbook change, with one plain sentence per added or dropped play. */
 export interface PlaybookChange { coachId: string; phase: 'offseason' | 'inSeason'; season: number; week: number | null; added: string[]; dropped: string[]; reasons: string[] }
@@ -37,7 +37,7 @@ function trySwap(b: Playbook, lib: Library, out: string | null, inn: string | nu
 
 /** In season: drop plays the staff sees failing, replace each with the best-fitting play not in the book; flexible staffs change more (max 5 a week). */
 export function weeklyPlaybookUpdate(i: In & { week: number }): { book: Playbook; change: PlaybookChange | null } {
-  const { byId, fit, value } = context(i), rng = createRng(0).fork(`change:${i.coach.id}:${i.book.side}:${i.season}:${i.week}`);
+  const { byId, fit, value } = context(i), rng = createRng(0).fork(`change:${coachKey(i.coach)}:${i.book.side}:${i.season}:${i.week}`);
   let budget = Math.min(5, Math.max(0, Math.round(5 * i.coach.personality.flexibility / 100)));
   const sd = 0.15 * (1 - i.coach.ratings.adjustments / 100);
   const drops = i.book.playIds.filter(id => (i.usage[id]?.calls ?? 0) >= 4).map(id => ({ id, seen: i.usage[id].successes / i.usage[id].calls + rng.normal(0, sd) }))

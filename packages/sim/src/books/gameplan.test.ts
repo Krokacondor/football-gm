@@ -31,10 +31,12 @@ test('a man-heavy opponent draws more man-beaters than a zone-heavy one', () => 
   const n = (manRate: number) => mean(range(8).map(w => plan(0, { week: w + 1, opponent: scout({ manRate }) }).playIds.filter(id => byId(id).beats!.includes('man')).length));
   expect(n(0.8) - n(0.1)).toBeGreaterThanOrEqual(5);
 });
-test('stubborn coaches carry more of last week forward than flexible ones', () => {
-  const kept = (flex: number) => { const c = withFlex(OCs[0], flex), prev = plan(0, { coach: c, week: 1 }), next = plan(0, { coach: c, week: 2, previous: prev, opponent: scout({ manRate: 0.7 }) });
-    return next.playIds.filter(id => prev.playIds.includes(id)).length / next.playIds.length; };
-  expect(kept(10) - kept(90)).toBeGreaterThanOrEqual(0.2);
+test('stubborn coaches carry more of last week forward than flexible ones (league-wide)', () => {
+  // Ruling (final review): measured over all 16 OCs rather than OC 0 alone; the per-coach gap is 0.15–0.29 depending on seed.
+  const gap = (i: number) => { const kept = (flex: number) => { const c = withFlex(OCs[i], flex), prev = plan(i, { coach: c, week: 1 }), next = plan(i, { coach: c, week: 2, previous: prev, opponent: scout({ manRate: 0.7 }) });
+    return next.playIds.filter(id => prev.playIds.includes(id)).length / next.playIds.length; }; return kept(10) - kept(90); };
+  const gaps = OCs.map((_, i) => gap(i));
+  expect(mean(gaps)).toBeGreaterThanOrEqual(0.2); for (const g of gaps) expect(g).toBeGreaterThanOrEqual(0.1);
 });
 test('weak tight ends shrink two-TE packages', () => {
   const heavyShare = (t: Team) => { const p = plan(0, { team: t }); return p.playIds.filter(id => ['12', '13', '22', '23'].includes(byId(id).personnel!)).length / p.playIds.length; };

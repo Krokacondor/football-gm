@@ -3,7 +3,7 @@ import type { Coach } from '@fgm/people';
 import { frontOf } from '../playbook/core.js';
 import type { Library } from '../playbook/schema.js';
 import { DEF_SITUATIONS, OFF_SITUATIONS, personnelAnswer } from '../playbook/situations.js';
-import { defenseTaste, offenseTaste, tasteScore } from './taste.js';
+import { coachKey, defenseTaste, offenseTaste, tasteScore } from './taste.js';
 
 /** A coordinator's book: the plays they own (the weekly game plan is drawn from these). */
 export interface Playbook { side: 'offense' | 'defense'; coachId: string; playIds: string[] }
@@ -38,7 +38,7 @@ export function bookRequirements(side: 'offense' | 'defense', lib: Library): { n
 
 /** Score every eligible play by the coordinator's tastes (plus seeded noise), cover every requirement, then fill by score. */
 export function generatePlaybook(c: Coach, side: 'offense' | 'defense', lib: Library): Playbook {
-  const rng = createRng(0).fork(`book:${c.id}:${side}`), taste = side === 'offense' ? offenseTaste(c) : defenseTaste(c);
+  const rng = createRng(0).fork(`book:${coachKey(c)}:${side}`), taste = side === 'offense' ? offenseTaste(c) : defenseTaste(c);
   const plays = side === 'offense' ? new Map(lib.offense.map(p => [p.id, p])) : new Map(lib.defense.map(d => [d.id, d]));
   const ranked = eligible(c, side, lib).map(id => ({ id, s: tasteScore(plays.get(id)!, taste, lib) + rng.normal(0, 0.3) })).sort((a, b) => b.s - a.s || a.id.localeCompare(b.id)).map(x => x.id);
   return { side, coachId: c.id, playIds: fillBook(ranked, side, lib, bookSize(c, side), []) };
