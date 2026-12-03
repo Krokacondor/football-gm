@@ -1,6 +1,6 @@
 import type { Rng } from '@fgm/core';
 
-export type CheckKind = 'passBlock' | 'runBlock' | 'shed' | 'release' | 'routeBreak' | 'read' | 'pressureFeel' | 'runLane' | 'throw' | 'catch' | 'tackle' | 'fumble' | 'mesh' | 'decision' | 'recovery';
+export type CheckKind = 'passBlock' | 'runBlock' | 'shed' | 'release' | 'routeBreak' | 'read' | 'pressureFeel' | 'runLane' | 'throw' | 'catch' | 'tackle' | 'fumble' | 'mesh' | 'decision' | 'recovery' | 'block';
 export interface Check { t: number; kind: CheckKind; actors: string[]; inputs: Record<string, number>; chance?: number; margin?: number; outcome: string; ok: boolean }
 
 export class CheckLog {

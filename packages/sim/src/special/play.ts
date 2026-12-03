@@ -6,16 +6,17 @@ import { go } from '../brains/common.js';
 import { carrier } from '../brains/carrier.js';
 import { startReturn } from '../brains/returns.js';
 import { CheckLog } from '../checks.js';
+import { clamp } from '../checks.js';
 import { DT, HALF_WIDTH, MAX_PLAY_SECONDS } from '../constants.js';
 import { attemptTackles, whistleSystem } from '../contact.js';
 import { stepWorld, type World } from '../engine.js';
 import { RULES } from '../game/rules.js';
 import type { Frame, PlayResult } from '../play.js';
 import { effective } from '../ratings.js';
-import { coverage, kicker, ks, returnBlocker, returner, toBall, type KickState } from './brains.js';
-import { kickCheck, type KickFlight } from './kick.js';
+import { assignProtection, coverage, gunner, jammer, kicker, ks, protector, puntRusher, punter, returnBlocker, returner, toBall, type KickState } from './brains.js';
+import { kickCheck, snapCheck, type KickFlight } from './kick.js';
 import type { SpecialPlay } from './library.js';
-import { kickoffAlignment, type Spot } from './setup.js';
+import { kickoffAlignment, puntAlignment, type Spot } from './setup.js';
 import { unitLineup, type UnitKind } from './units.js';
 
 export interface SpecialInput { kicking: Team; receiving: Team; play: SpecialPlay; ret: SpecialPlay; losX: number; losY: number; seed: number; fatigue: ReadonlyMap<string, number>; tags?: SituationTag[] }
@@ -44,6 +45,9 @@ function buildSpecialWorld(i: SpecialInput, kUnit: UnitKind, rUnit: UnitKind, sp
   return w;
 }
 
+/** A held ball goes where its holder goes (returns, the punter's steps). */
+const heldBall = (w: World): void => { const h = w.ball.holder; if (w.ball.mode === 'held' && h) { w.ball.x = h.x + 0.35; w.ball.y = h.y + 0.2; w.ball.z = 1; } };
+
 /** Ball in the air on a kick, the catch (or muff, or bounce), and where it lands. */
 function kickSystem(flight: KickFlight, aimY: number) {
   return (w: World): void => {
@@ -54,6 +58,8 @@ function kickSystem(flight: KickFlight, aimY: number) {
       const L = { x: flight.distance, y: w.losY + aimY + flight.lateral }; k.land = L;
       const recv = w.actors.filter(a => a.side === 'D' && (a.slot === 'KR' || a.slot === 'KR2' || a.slot === 'PR')).sort((a, b) => Math.hypot(a.x - L.x, a.y - L.y) - Math.hypot(b.x - L.x, b.y - L.y));
       k.catcher = recv[0]?.id;
+      // Punts: a ball coming down inside the 10 is left to bounce.
+      if (k.kind === 'punt' && L.x > (w.shared.goalX as number) - 10) { k.letBounce = true; k.catcher = undefined; }
       w.shared.kickStart = { x: w.ball.x, y: w.ball.y, t: w.t };
       w.events.push({ t: w.t, kind: 'kick', actor: w.actors.find(a => a.slot === 'K' || a.slot === 'P')?.id });
       return;
@@ -72,7 +78,16 @@ function kickSystem(flight: KickFlight, aimY: number) {
     if (c && Math.hypot(c.x - L.x, c.y - L.y) < 1.6 && kick !== 'onside') {
       const ctx = { tags: w.tags }, p = Math.min(0.995, 0.97 * (0.9 + effective(c, 'catchSecurity', ctx) / 500)), ok = w.rng.chance(p);
       w.log.add({ kind: 'catch', actors: [c.id], inputs: { security: Math.round(effective(c, 'catchSecurity', ctx)) }, chance: p, ok, outcome: ok ? 'fields the kick' : 'muffs the kick' });
-      if (!ok) { w.shared.muffed = true; startLoose(w, c, 'muff'); return; }
+      if (!ok) { w.shared.muffed = true; w.shared.touched = true; startLoose(w, c, 'muff'); return; }
+      if (kick === 'punt') {
+        // Cover arriving with the ball: a returner who reads it calls a fair catch.
+        const near = Math.min(...w.actors.filter(a => a.side === 'O').map(a => Math.hypot(a.x - c.x, a.y - c.y)));
+        if (near < 4) {
+          const pf = clamp(0.55 + 0.004 * effective(c, 'returnVision', ctx), 0.3, 0.97), fc = w.rng.chance(pf);
+          w.log.add({ kind: 'decision', actors: [c.id], inputs: { cover: Math.round(near * 10) / 10 }, chance: pf, ok: fc, outcome: fc ? 'fair catch' : 'tries to return it' });
+          if (fc) { w.shared.kickEnd = 'fairCatch'; w.ball.mode = 'held'; w.ball.holder = c; w.events.push({ t: w.t, kind: 'fairCatch', actor: c.id }); endPlay(w, 'fairCatch'); return; }
+        }
+      }
       // Deep in the end zone the returner downs it.
       if (L.x >= goal + 2) { w.shared.kickEnd = 'touchback'; w.ball.mode = 'held'; w.ball.holder = c; endPlay(w, 'touchback'); return; }
       w.events.push({ t: w.t, kind: 'catch', actor: c.id }); startReturn(w, c, 'fumble'); w.shared.turnoverKind = 'return'; return;
@@ -82,11 +97,63 @@ function kickSystem(flight: KickFlight, aimY: number) {
     w.events.push({ t: w.t, kind: 'land' });
     const ghost = { ...w.actors[0], x: L.x, y: L.y, id: 'ball' } as Actor;
     startLoose(w, ghost, 'bounce');
+    // A punt mostly rolls on.
+    if (kick === 'punt') { const lo = w.shared.loose as { x1: number; y1: number }; lo.x1 = L.x + w.rng.normal(5, 4); lo.y1 = L.y + w.rng.normal(0, 3); }
   };
 }
 
-/** Kickoffs (this task); punts and field goals extend this in Tasks 6–7. */
+/** Punts before the kick: the long snap, the punter's catch and steps, the block check at the kick; then a dead-ball watch on loose punts. */
+function puntSystem(snapRes: { ok: boolean; delay: number; loose: boolean }, release: number) {
+  return (w: World): void => {
+    const k = ks(w), P = w.actors.find(a => a.side === 'O' && a.slot === 'P')!, goal = w.shared.goalX as number, backLine = goal - 110;
+    if (!k.launched && w.ball.mode === 'snap') {
+      const u = Math.min(1, w.t / snapRes.delay), sx = -0.3, sy = w.losY;
+      w.ball.x = sx + (P.x - sx) * u; w.ball.y = sy + (P.y - sy) * u; w.ball.z = 0.5 + 0.6 * u;
+      if (snapRes.loose && u >= 0.8) {
+        // Over his head or off his hands: a live ball behind the shield.
+        w.events.push({ t: w.t, kind: 'badSnap' });
+        const ghost = { ...P, x: P.x - 1, y: P.y, id: 'ball' } as Actor; startLoose(w, ghost, 'fumble');
+        const lo = w.shared.loose as { x1: number; y1: number }; lo.x1 = P.x - 2 - w.rng.next() * 7; lo.y1 = P.y + w.rng.normal(0, 4);
+        return;
+      }
+      if (u >= 1) { w.ball.mode = 'held'; w.ball.holder = P; if (!snapRes.ok) w.carrier = P; P.mem.since = w.t; w.events.push({ t: w.t, kind: snapRes.ok ? 'snap' : 'badSnap', actor: P.id }); k.kickT = Infinity; w.shared.puntAt = w.t + release; }
+      return;
+    }
+    if (!k.launched && w.ball.holder === P && P.mem.wrap === undefined && w.t >= (w.shared.puntAt as number)) {
+      // A rusher at the punt point gets a hand on it.
+      w.ball.x = P.x + 0.5; w.ball.y = P.y;
+      const ctx = { tags: w.tags }, kx = P.x + 1.2;
+      const r = w.actors.filter(a => a.side === 'D' && Math.hypot(a.x - kx, a.y - P.y) < 2.1).sort((a, b) => Math.hypot(a.x - kx, a.y - P.y) - Math.hypot(b.x - kx, b.y - P.y))[0];
+      w.carrier = null;
+      if (r) {
+        const d = Math.hypot(r.x - kx, r.y - P.y), pb = clamp(0.5 - 0.22 * d + 0.004 * (effective(r, 'speed', ctx) - 70), 0.03, 0.75), blocked = w.rng.chance(pb);
+        w.log.add({ kind: 'block', actors: [r.id, P.id], inputs: { distance: Math.round(d * 10) / 10 }, chance: pb, ok: blocked, outcome: blocked ? 'punt blocked' : 'gets a piece of nothing' });
+        if (blocked) {
+          w.shared.blocked = true; w.events.push({ t: w.t, kind: 'blocked', actor: r.id });
+          const ghost = { ...P, x: kx, y: P.y, id: 'ball' } as Actor; startLoose(w, ghost, 'bounce');
+          const lo = w.shared.loose as { x1: number; y1: number }; lo.x1 = kx + w.rng.normal(-5, 4); lo.y1 = P.y + w.rng.normal(0, 4);
+          return;
+        }
+      }
+      k.kickT = w.t;
+      return;
+    }
+    if (w.ball.mode !== 'loose' || w.dead) return;
+    const b = w.ball;
+    if (b.x < backLine) { w.shared.kickEnd = 'safety'; endPlay(w, 'outOfBounds'); return; }
+    if (b.x > goal + 10) { w.shared.kickEnd = 'touchback'; endPlay(w, 'touchback'); return; }
+    if (Math.abs(b.y) > HALF_WIDTH) { w.shared.kickEnd = 'outOfBounds'; endPlay(w, 'kickOut'); return; }
+    if (k.launched && !w.shared.touched) {
+      const lo = w.shared.loose as { t0: number };
+      if (b.x >= goal) { w.shared.kickEnd = 'touchback'; endPlay(w, 'touchback'); return; }
+      if (w.t - lo.t0 > 3) { w.shared.kickEnd = 'downed'; endPlay(w, 'downed'); }
+    }
+  };
+}
+
+/** One special-teams down: kickoffs and punts (field goals extend this in Task 7). */
 export function simulateSpecial(i: SpecialInput): SpecialResult {
+  if (i.play.unit === 'punt') return simulatePunt(i);
   const kind = i.play.kick?.kind ?? 'kickoff';
   const spots = kickoffAlignment(i.losX, i.play, i.ret);
   const w = buildSpecialWorld(i, 'kickoff', 'kickReturn', spots);
@@ -100,8 +167,37 @@ export function simulateSpecial(i: SpecialInput): SpecialResult {
   }
   // Onside: the kicking team may recover only once the ball has gone 10 yards.
   w.shared.mayRecover = (a: Actor) => a.side === 'D' || w.ball.x >= 10;
-  w.systems.push(kickSystem(flight, i.play.kick!.aimY), looseBallSystem, attemptTackles, whistleSystem);
+  w.systems.push(kickSystem(flight, i.play.kick!.aimY), looseBallSystem, attemptTackles, whistleSystem, heldBall);
   return run(w, i, kind, flight);
+}
+
+function simulatePunt(i: SpecialInput): SpecialResult {
+  const spots = puntAlignment(i.losX, i.ret);
+  const w = buildSpecialWorld(i, 'punt', 'puntReturn', spots);
+  const k: KickState = { kickT: Infinity, launched: false, landed: false, scheme: i.ret.scheme, kind: 'punt', cover: 'kick' };
+  w.shared.kick = k;
+  const P = w.actors.find(a => a.side === 'O' && a.slot === 'P')!, LS = w.actors.find(a => a.side === 'O' && a.slot === 'LS')!;
+  const ctx = { tags: w.tags }, snapRes = snapCheck(w.rng, LS, -P.x, ctx), flight = kickCheck(w.rng, P, i.play.kick!, ctx);
+  w.ball = { mode: 'snap', x: -0.3, y: i.losY, z: 0.5, holder: null };
+  const block = i.ret.scheme === 'block';
+  for (const a of w.actors) {
+    if (a.side === 'O') { w.brains.set(a.id, a.slot === 'P' ? punter : a.slot.startsWith('G') ? gunner : protector); continue; }
+    if (a.slot === 'PR') { w.brains.set(a.id, returner); continue; }
+    const inside = a.slot === 'J2' || a.slot === 'J3';
+    if (a.slot.startsWith('J') && !(block && inside)) { a.mem.jam = a.slot === 'J1' || a.slot === 'J2' ? 'O:G1' : 'O:G2'; w.brains.set(a.id, jammer); continue; }
+    // Rushers: everyone up front on a block; two inside men jolt on a return; nobody on a safe.
+    a.mem.rush = block || (i.ret.scheme !== 'safe' && (a.slot === 'R3' || a.slot === 'R4'));
+    w.brains.set(a.id, puntRusher);
+  }
+  assignProtection(w);
+  // After a bad (late) snap the punter is the carrier while he holds the ball (a rusher can tackle him) but runs his own brain.
+  w.carrierBrain = (self, ww) => (self === P && !ks(ww).launched ? punter(self, ww) : carrier(self, ww));
+  // Before the kick either team may recover; after it the receiving team may only once it has touched the ball.
+  w.shared.mayRecover = (a: Actor) => !k.launched || a.side === 'O' || !!w.shared.touched;
+  const lb = w.looseBrain!;
+  w.looseBrain = (self, ww) => { if ((ww.shared.mayRecover as (a: Actor) => boolean)(self)) { lb(self, ww); return; } const dx = self.x - ww.ball.x, dy = self.y - ww.ball.y, d = Math.hypot(dx, dy) || 1; go(self, ww, ww.ball.x + dx / d * 6, ww.ball.y + dy / d * 6, { k: 0.6 }); };
+  w.systems.push(puntSystem(snapRes, 1.25), kickSystem(flight, i.play.kick!.aimY), looseBallSystem, attemptTackles, whistleSystem, heldBall);
+  return run(w, i, 'punt', flight);
 }
 
 function run(w: World, i: SpecialInput, kind: string, flight: KickFlight): SpecialResult {
@@ -117,8 +213,9 @@ function run(w: World, i: SpecialInput, kind: string, flight: KickFlight): Speci
 
 function specialOutcome(w: World, i: SpecialInput, kind: string, flight: KickFlight): Pick<SpecialResult, 'outcome' | 'kick'> {
   const k = ks(w), end = w.shared.kickEnd as string | undefined, c = w.carrier ?? w.ball.holder;
-  const kick: KickInfo = { kind, distance: flight.distance, hang: flight.hang, landedX: k.land?.x ?? 0, fairCatch: false, muffed: !!w.shared.muffed, touchback: false, blocked: false, recoveredBy: 'receiving' };
+  const kick: KickInfo = { kind, distance: flight.distance, hang: flight.hang, landedX: k.land?.x ?? 0, fairCatch: false, muffed: !!w.shared.muffed, touchback: false, blocked: !!w.shared.blocked, recoveredBy: 'receiving' };
   const base = { end: 'tackle' as const, yards: 0, spotX: i.losX, possessionChange: true, stats: {} };
+  if (kind === 'punt') return puntOutcome(w, i, kick, base, end, c);
   if (end === 'touchback') { kick.touchback = true; return { kick, outcome: { ...base, returnSpot: RULES.kickoffTouchbackTo } }; }
   if (end === 'short' || end === 'outOfBounds') return { kick, outcome: { ...base, returnSpot: RULES.kickoffShortTo } };
   if (c && c.side === 'O') {   // the kicking team came up with it
@@ -129,4 +226,24 @@ function specialOutcome(w: World, i: SpecialInput, kind: string, flight: KickFli
   if (w.dead === 'touchdown') return { kick, outcome: { ...base, end: 'touchdown', scoredBy: 'defense', ballCarrier: c?.playerId } };
   return { kick, outcome: { ...base, end: w.dead === 'kickOut' ? 'outOfBounds' : 'tackle', ballCarrier: c?.playerId, tackler: c?.mem.tackler ? w.byId.get(c.mem.tackler as string)?.playerId : undefined,
     returnSpot: Math.max(1, Math.min(99, Math.round(100 - raw))) } };
+}
+
+/** Punt results, in the kicking team's yard lines (raw = losX + local x). */
+function puntOutcome(w: World, i: SpecialInput, kick: KickInfo, base: { end: 'tackle'; yards: number; spotX: number; possessionChange: boolean; stats: {} }, end: string | undefined, c: Actor | null): Pick<SpecialResult, 'outcome' | 'kick'> {
+  const raw = (x: number) => i.losX + x, recvSpot = (x: number) => Math.max(1, Math.min(99, Math.round(100 - raw(x))));
+  const k = ks(w);
+  if (end === 'safety') return { kick, outcome: { ...base, possessionChange: false, safety: true } };
+  if (end === 'touchback') { kick.touchback = true; return { kick, outcome: { ...base, returnSpot: RULES.puntTouchbackTo } }; }
+  if (end === 'fairCatch') { kick.fairCatch = true; return { kick, outcome: { ...base, returnSpot: recvSpot(c!.x) } }; }
+  if (end === 'downed' || end === 'outOfBounds') return { kick, outcome: { ...base, end: end === 'outOfBounds' ? 'outOfBounds' : 'tackle', returnSpot: recvSpot(w.ball.x) } };
+  if (c && c.side === 'O') {
+    const spot = raw(c.x);
+    if (spot <= 0) return { kick, outcome: { ...base, possessionChange: false, safety: true, ballCarrier: c.playerId } };
+    // Downed by the kicking team before the receivers touched it: their ball where it was downed.
+    if (k.launched && !w.shared.touched) return { kick, outcome: { ...base, returnSpot: recvSpot(c.x) } };
+    kick.recoveredBy = 'kicking';
+    return { kick, outcome: { ...base, possessionChange: false, ballCarrier: c.playerId, spotX: Math.min(99, Math.round(spot)) } };
+  }
+  if (w.dead === 'touchdown') return { kick, outcome: { ...base, end: 'touchdown', scoredBy: 'defense', ballCarrier: c?.playerId } };
+  return { kick, outcome: { ...base, end: w.dead === 'kickOut' ? 'outOfBounds' : 'tackle', ballCarrier: c?.playerId, tackler: c?.mem.tackler ? w.byId.get(c.mem.tackler as string)?.playerId : undefined, returnSpot: recvSpot(c?.x ?? w.ball.x) } };
 }

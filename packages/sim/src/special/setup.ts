@@ -21,3 +21,22 @@ export function kickoffAlignment(losX: number, play: SpecialPlay, ret: SpecialPl
 }
 /** Where the kickoff coverage sets, in local x. */
 export const coverX = (losX: number) => (100 - RULES.coverageSetAt) - losX;
+
+/** Punt formation: a spread shield (LS, W1–W4 on the line, wings W5–W6), personal protector, gunners split wide, punter 15 deep
+ *  (less when backed up: never past the end line). Return team: two jammers per gunner, six up front, the returner deep. */
+export function puntAlignment(losX: number, ret: SpecialPlay): { kicking: Spot[]; receiving: Spot[] } {
+  const goal = 100 - losX, depth = Math.min(RULES.snapDepthPunt, losX + 9);
+  const kicking: Spot[] = [
+    { slot: 'LS', x: -0.5, y: 0 }, { slot: 'W1', x: -0.6, y: -1.8 }, { slot: 'W2', x: -0.6, y: 1.8 }, { slot: 'W3', x: -0.6, y: -3.6 }, { slot: 'W4', x: -0.6, y: 3.6 },
+    { slot: 'W5', x: -1.8, y: -5.2 }, { slot: 'W6', x: -1.8, y: 5.2 }, { slot: 'G1', x: -0.6, y: -20 }, { slot: 'G2', x: -0.6, y: 20 },
+    { slot: 'PP', x: -Math.min(6, depth - 4), y: 0.5 }, { slot: 'P', x: -depth, y: 0 },
+  ];
+  const rush = ret.scheme === 'block';
+  const receiving: Spot[] = [
+    // On a block the inside jammers come off the gunners and rush the edges: eight rushers, gunners single-jammed.
+    { slot: 'J1', x: 1.2, y: -21.2 }, { slot: 'J2', x: rush ? 0.9 : 1.2, y: rush ? -7.5 : -18.8 }, { slot: 'J3', x: rush ? 0.9 : 1.2, y: rush ? 7.5 : 18.8 }, { slot: 'J4', x: 1.2, y: 21.2 },
+    ...[-6, -3.5, -1, 1, 3.5, 6].map((y, i) => ({ slot: `R${i + 1}`, x: rush ? 0.9 : 1.2, y })),
+    { slot: 'PR', x: Math.max(8, Math.min(44, goal - 8)), y: 0 },
+  ];
+  return { kicking, receiving };
+}
