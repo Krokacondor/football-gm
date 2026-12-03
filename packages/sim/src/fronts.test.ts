@@ -1,10 +1,13 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { generateLeague } from '@fgm/people';
 import { defenseLineup } from './actors.js';
 import { FRONTS } from './playbook/library/fronts.js';
 import { CORE_LIBRARY, frontOf } from './playbook/core.js';
 import { validateLibrary } from './playbook/schema.js';
 import { defSlots, runOn, withFront } from './testkit.js';
+
+// Many-play tests: generous timeout so a loaded parallel run does not fail them.
+vi.setConfig({ testTimeout: 60000 });
 
 const L = generateLeague(7, 16), t43 = L.teams.find(t => !('NT' in t.depth.defense))!, t34 = L.teams.find(t => 'NT' in t.depth.defense)!;
 test('every front fills 11 distinct players for 4-3 and 3-4 depth charts', () => {

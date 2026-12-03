@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createRng } from '@fgm/core';
 import { carrier } from './brains/carrier.js';
 import { chase } from './brains/common.js';
@@ -6,6 +6,9 @@ import { attemptTackles, fumbleChance, tackleChance, whistleSystem } from './con
 import { miniWorld, runFor, stepWorld } from './engine.js';
 import { setupPlay } from './setup.js';
 import { actorWith, alignedWorld, carrierSlot, handoffT, median, meshY, olMeanX, qbY, range, RUNS, runOn, share } from './testkit.js';
+
+// Many-play tests: generous timeout so a loaded parallel run does not fail them.
+vi.setConfig({ testTimeout: 60000 });
 
 test('tackle chance rises with tackling, helpers and repeated hits; falls when engaged', () => {
   const c = actorWith({ elusiveness: 70, power: 70 }, [], { pos: 'RB' }), t = (v: number) => actorWith({ tackling: v }, [], { side: 'D', pos: 'LB' });

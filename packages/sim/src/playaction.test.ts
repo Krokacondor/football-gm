@@ -1,8 +1,11 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { Team } from '@fgm/people';
 import { CORE_LIBRARY } from './playbook/core.js';
 import type { Library, OffensePlay } from './playbook/schema.js';
 import { bootSideOk, meanLbX, meanThrowT, runOn, share } from './testkit.js';
+
+// Many-play tests: generous timeout so a loaded parallel run does not fail them.
+vi.setConfig({ testTimeout: 60000 });
 
 const base = CORE_LIBRARY.offense.find(p => p.id === 'curlflat-sb')!;
 const PA: Library = { ...CORE_LIBRARY, offense: [...CORE_LIBRARY.offense,

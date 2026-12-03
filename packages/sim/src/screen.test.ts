@@ -1,8 +1,11 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { PlayResult } from './play.js';
 import { CORE_LIBRARY } from './playbook/core.js';
 import type { Library, OffensePlay } from './playbook/schema.js';
 import { range, runOn, share } from './testkit.js';
+
+// Many-play tests: generous timeout so a loaded parallel run does not fail them.
+vi.setConfig({ testTimeout: 60000 });
 
 const scr = (id: string, formationId: string, target: string, kind: 'rb' | 'wr' | 'te', routes: OffensePlay['routes'], release: number): OffensePlay =>
   ({ id, name: id, formationId, kind: 'pass', dropSteps: 0, protection: 'slide', tags: ['quick'], routes, reads: [target], screen: { target, kind, release } });

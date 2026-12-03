@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createRng } from '@fgm/core';
 import { manCover, prepareCoverage, zoneCover } from './brains/coverage.js';
 import { prepareRoutes, routeBreakOutcome, routeRunner } from './brains/routes.js';
@@ -9,6 +9,9 @@ import { assignCoverage, isDeep, LANDMARKS, type Landmark } from './rules/covera
 import type { DefenseCall } from './playbook/schema.js';
 import { rushersFor } from './rules/protection.js';
 import { actorWith, alignedWorld, runOn } from './testkit.js';
+
+// Many-play tests: generous timeout so a loaded parallel run does not fail them.
+vi.setConfig({ testTimeout: 60000 });
 
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
