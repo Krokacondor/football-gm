@@ -18,8 +18,9 @@ function weighted<T>(rng: Rng, xs: T[], score: (x: T) => number): T {
 const firstNonEmpty = <T>(...lists: T[][]): T[] => lists.find(l => l.length > 0) ?? [];
 
 /** Call an offensive play from this week's plan: run or pass by the coordinator's rate and the situation, then a play that fits, weighted by taste. */
-export function callOffensePlan(rng: Rng, coach: Coach, plan: GamePlan, s: Situation, lib: Library, losY: number): { play: OffensePlay; flip: boolean } {
-  let pass = coach.preferences.passRate;
+/** `passShift` (percentage points, the GM's lean) applies only in neutral situations — 1st/2nd down in the open field outside the two-minute drill — so the situation overrides it. */
+export function callOffensePlan(rng: Rng, coach: Coach, plan: GamePlan, s: Situation, lib: Library, losY: number, passShift = 0): { play: OffensePlay; flip: boolean } {
+  let pass = coach.preferences.passRate + (s.down <= 2 && !s.zone && !s.twoMinute ? passShift / 100 : 0);
   if (s.down >= 3 && s.distance >= 7) pass += 0.3;
   if (s.down >= 3 && s.distance <= 2) pass -= 0.25;
   if (s.down === 1 && s.distance >= 10) pass -= 0.03;
