@@ -86,6 +86,12 @@ export const RUNS: Library = { ...CORE_LIBRARY, offense: [...CORE_LIBRARY.offens
   run('counter-i', 'i-21', 'counter', 'RB', 2.8), run('trap-i', 'i-21', 'trap', 'RB', 1.5), run('iso-i', 'i-21', 'iso', 'RB', 1.8)] };
 
 export const range = (n: number, from = 1): number[] => Array.from({ length: n }, (_, i) => i + from);
+/** Map `f` over seeds from..from+n−1, yielding to the event loop every 50 runs: a worker blocked for 60 s misses vitest's RPC timeout. */
+export async function sims<T>(n: number, f: (seed: number) => T, from = 1): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < n; i++) { if (i % 50 === 49) await new Promise<void>(r => setImmediate(r)); out.push(f(i + from)); }
+  return out;
+}
 export const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 /** Share of seeds 1..n for which f is true. */
 export const share = (n: number, f: (seed: number) => boolean): number => range(n).filter(f).length / n;

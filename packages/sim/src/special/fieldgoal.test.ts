@@ -3,7 +3,7 @@ import { generateLeague } from '@fgm/people';
 import type { Actor } from '../actors.js';
 import { applyTry } from '../game/score.js';
 import { newGame } from '../game/state.js';
-import { frac, range } from '../testkit.js';
+import { frac, range, sims } from '../testkit.js';
 import { fgChance } from './kick.js';
 import { ST_LIBRARY } from './library.js';
 import { simulateSpecial, type SpecialResult } from './play.js';
@@ -22,8 +22,8 @@ test('make rates by distance follow fgChance within 6 points over 400 kicks', ()
     expect(Math.abs(frac(rs, r => r.kick.good!) - fgChance(kickerOf(rs[0]), yards, { tags: [] }))).toBeLessThan(0.06);
   }
 });
-test('blocked extra points can be returned for two', () => {
-  const rs = range(3000).map(s => extraPoint(s, 'fgb-middle')), ret = rs.filter(r => r.kick.blocked && r.outcome.scoredBy === 'defense');
+test('blocked extra points can be returned for two', async () => {
+  const rs = await sims(3000, s => extraPoint(s, 'fgb-middle')), ret = rs.filter(r => r.kick.blocked && r.outcome.scoredBy === 'defense');
   expect(rs.some(r => r.kick.blocked)).toBe(true);
   for (const r of ret) expect(r.outcome.possessionChange).toBe(true);
 });
