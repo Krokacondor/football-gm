@@ -375,7 +375,7 @@ export function simulateGame(o: GameOptions): GameRecord {
   plays.forEach((p, i) => {
     if ((p.gap.kind !== 'hurry' && p.gap.kind !== 'spike') || !p.frames.length) return;
     const next = plays.slice(i + 1).find(q => q.frames.length);
-    if (!next) return;
+    if (!next || next.kind !== 'play') return;   // a kicking unit comes on instead: keep the estimate
     const last = p.frames.at(-1)!, first = next.frames[0], from = new Map(p.actors.map((a, k) => [a.playerId, k]));
     const travel = Math.max(0, ...next.actors.map((a, k) => { const j = from.get(a.playerId); return j === undefined ? 0 : Math.hypot(first[2 * k] - last[2 * j], first[2 * k + 1] - last[2 * j + 1]) / 20; }));
     p.gap = { kind: p.gap.kind, seconds: gapSeconds(p.gap.kind, travel) };

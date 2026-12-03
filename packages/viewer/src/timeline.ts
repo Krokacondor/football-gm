@@ -71,6 +71,17 @@ function victory(p: PlayRecord, from: Picture, kneeling: boolean): Picture {
   return { pos, ball, holder: kneeling ? qb : -1, actors: from.actors };
 }
 
+/** A quick line-up at the ball when no scrimmage formation follows (a kicking unit comes on after the spike): everyone runs straight to the line. */
+function lineUp(p: PlayRecord, from: Picture): Picture {
+  const dir = p.offense === 'home' ? 1 : -1, x0 = p.losX, y0 = Math.max(-3.08, Math.min(3.08, from.ball[1])), pos = new Float32Array(from.pos);
+  from.actors.forEach((a, i) => {
+    const o = a.side === p.offense;
+    pos[2 * i] = x0 + dir * (o ? (a.pos === 'QB' ? -1.3 : -1) : 1);
+    if (o && (a.pos === 'QB' || a.pos === 'C')) pos[2 * i + 1] = y0;
+  });
+  return { pos, ball: [x0, y0, 0.15], holder: -1, actors: from.actors };
+}
+
 /** A spike: the QB takes the snap (0.3 s) and throws the ball into the ground in front of him. */
 function spikeBall(pic: Picture, local: number): { ball: [number, number, number]; holder: number } {
   const qb = pic.actors.findIndex(a => a.pos === 'QB'), [bx, by] = pic.ball;
@@ -109,7 +120,7 @@ export function positionsAt(rec: Recording, t: number): View {
   // A kneel or spike down: no simulated play, drawn from the formation it was run from.
   if (loc.phase === 'play' && p.kind === 'play') {
     if (p.offenseCall.id === 'kneel') return base(victory(p, last, true));
-    if (p.offenseCall.id === 'spike' && toRec) { const set = picture(toRec, toRec.frames[0]); return base({ ...set, ...spikeBall(set, loc.local) }); }
+    if (p.offenseCall.id === 'spike') { const set = toRec?.kind === 'play' ? picture(toRec, toRec.frames[0]) : lineUp(p, last); return base({ ...set, ...spikeBall(set, loc.local) }); }
     return held;
   }
   if (!toRec && loc.phase !== 'between') return held;
@@ -120,6 +131,7 @@ export function positionsAt(rec: Recording, t: number): View {
   const set = picture(toRec, toRec.frames[0]);
   if (kind === undefined) return base({ ...set, pos: travel(last, set, WALK, loc.local), holder: -1 });   // format 1: walk to the line
   const race = RACE[kind];
+  if (kind === 'spike' && next && toRec.kind !== 'play') { const set2 = lineUp(next, last); return base({ ...set2, pos: travel(last, set2, RACE.spike!, loc.local) }); }
   if (race) return base({ ...set, pos: travel(last, set, race, loc.local), holder: -1 });
   const gap = gapLength(rec, i);
   if (CARDS.has(kind)) return loc.local < Math.min(0.6, gap / 2) ? held : base(set);
