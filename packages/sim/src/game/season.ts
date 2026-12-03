@@ -1,0 +1,90 @@
+import type { Coach, League, Team } from '@fgm/people';
+import { weeklyPlaybookUpdate, type PlaybookChange } from '../books/changes.js';
+import { buildGamePlan, type GamePlan } from '../books/gameplan.js';
+import { generatePlaybook, type Playbook } from '../books/playbook.js';
+import { scoutFromCoach, type OpponentScout, type UsageSummary } from '../books/scout.js';
+import { LIBRARY } from '../playbook/library/index.js';
+import type { Library, Personnel } from '../playbook/schema.js';
+import { simulateGame, type GameRecord } from './game.js';
+
+/** A test schedule by the circle method: every team once a week, no rematch within n − 1 weeks (real scheduling is project 2). */
+export function pairings(teamIds: string[], week: number): [home: string, away: string][] {
+  const n = teamIds.length, fixed = teamIds[0], ring = teamIds.slice(1), r = (week - 1) % (n - 1);
+  const rot = [...ring.slice(r), ...ring.slice(0, r)], out: [string, string][] = [];
+  const pair = (a: string, b: string): [string, string] => ((week + out.length) % 2 === 0 ? [a, b] : [b, a]);
+  out.push(pair(fixed, rot[0]));
+  for (let k = 1; k < n / 2; k++) out.push(pair(rot[k], rot[n - 1 - k]));
+  return out;
+}
+
+/** What the film shows: an opponent's tendencies from its season's calls, blended with the coach-based prior until there is enough of it. */
+export function scoutFromUsage(usage: UsageSummary, lib: Library, prior: OpponentScout): OpponentScout {
+  const off = lib.offense.filter(p => usage[p.id]), def = lib.defense.filter(d => usage[d.id]);
+  const calls = (id: string) => usage[id]?.calls ?? 0;
+  const no = off.reduce((a, p) => a + calls(p.id), 0), nd = def.reduce((a, d) => a + calls(d.id), 0);
+  const share = (xs: { id: string }[], n: number, f: (x: never) => boolean) => (n ? xs.filter(x => f(x as never)).reduce((a, x) => a + calls(x.id), 0) / n : 0);
+  const wo = no / (no + 30), wd = nd / (nd + 30), mix = (a: number, b: number, w: number) => a * (1 - w) + b * w;
+  const personnel: Partial<Record<Personnel, number>> = {};
+  for (const p of off) if (p.personnel) personnel[p.personnel] = (personnel[p.personnel] ?? 0) + calls(p.id) / Math.max(1, no);
+  const keys = new Set([...Object.keys(prior.offense.personnel), ...Object.keys(personnel)]) as Set<Personnel>;
+  return {
+    offense: {
+      passRate: mix(prior.offense.passRate, share(off, no, (p: { kind: string }) => p.kind === 'pass'), wo),
+      deepRate: mix(prior.offense.deepRate, share(off, no, (p: { family?: string }) => p.family === 'vertical'), wo),
+      screenRate: mix(prior.offense.screenRate, share(off, no, (p: { family?: string }) => p.family === 'screen'), wo),
+      personnel: Object.fromEntries([...keys].map(k => [k, mix(prior.offense.personnel[k] ?? 0, personnel[k] ?? 0, wo)])),
+    },
+    defense: {
+      blitzRate: mix(prior.defense.blitzRate, share(def, nd, (d: { family: string }) => d.family === 'pressure'), wd),
+      manRate: mix(prior.defense.manRate, share(def, nd, (d: { tags: string[] }) => d.tags.includes('man')), wd),
+      lightBoxRate: mix(prior.defense.lightBoxRate, share(def, nd, (d: { frontId: string }) => /nickel|dime/.test(d.frontId)), wd),
+    },
+  };
+}
+
+export interface SeasonRecord { teamId: string; w: number; l: number; t: number; pf: number; pa: number }
+export interface SeasonResult { records: SeasonRecord[]; changes: PlaybookChange[]; plans: Record<string, GamePlan[]> }
+
+/**
+ * Run a league week by week: each team builds its game plans against the week's opponent (scouted from its coordinators in week 1,
+ * then from its calls so far), plays, folds the game's usage into its season totals, and updates its books (spec §11).
+ * Yields to the event loop between games. `plans` holds each team's offensive game plan for every week.
+ */
+export async function runSeason(i: { league: League; weeks: number; seed: number; onGame?: (g: GameRecord, week: number) => void; lib?: Library }): Promise<SeasonResult> {
+  const lib = i.lib ?? LIBRARY, L = i.league, ids = L.teams.map(t => t.id), team = (id: string) => L.teams.find(t => t.id === id)!;
+  const coach = (t: Team, r: 'OC' | 'DC') => L.coaches.find(c => c.id === t.coachIds[r])! as Coach;
+  const books = new Map<string, { offense: Playbook; defense: Playbook }>(L.teams.map(t => [t.id, { offense: generatePlaybook(coach(t, 'OC'), 'offense', lib), defense: generatePlaybook(coach(t, 'DC'), 'defense', lib) }]));
+  const totals = new Map<string, UsageSummary>(ids.map(id => [id, {}]));
+  const last = new Map<string, { offense: GamePlan; defense: GamePlan }>();
+  const records = new Map<string, SeasonRecord>(ids.map(id => [id, { teamId: id, w: 0, l: 0, t: 0, pf: 0, pa: 0 }]));
+  const plans: Record<string, GamePlan[]> = Object.fromEntries(ids.map(id => [id, []]));
+  const changes: PlaybookChange[] = [];
+
+  const scoutOf = (opp: Team, week: number) => { const prior = scoutFromCoach(coach(opp, 'OC'), coach(opp, 'DC')); return week === 1 ? prior : scoutFromUsage(totals.get(opp.id)!, lib, prior); };
+  const planFor = (t: Team, opp: Team, week: number) => {
+    const b = books.get(t.id)!, sc = scoutOf(opp, week), prev = last.get(t.id) ?? null, usage = totals.get(t.id)!;
+    const mk = (side: 'offense' | 'defense') => buildGamePlan({ book: b[side], coach: coach(t, side === 'offense' ? 'OC' : 'DC'), team: t, opponent: sc, opponentId: opp.id, previous: prev?.[side] ?? null, usage, week, lib });
+    const p = { offense: mk('offense'), defense: mk('defense') };
+    last.set(t.id, p); plans[t.id].push(p.offense);
+    return p;
+  };
+  const fold = (id: string, u: UsageSummary) => { const tot = totals.get(id)!; for (const [k, v] of Object.entries(u)) { const x = tot[k] ?? { calls: 0, successes: 0 }; tot[k] = { calls: x.calls + v.calls, successes: x.successes + v.successes }; } };
+
+  for (let week = 1; week <= i.weeks; week++) {
+    for (const [k, [h, a]] of pairings(ids, week).entries()) {
+      const H = team(h), A = team(a);
+      const g = simulateGame({ league: L, homeId: h, awayId: a, seed: i.seed * 100003 + week * 101 + k, plans: { home: planFor(H, A, week), away: planFor(A, H, week) }, week });
+      i.onGame?.(g, week);
+      const rh = records.get(h)!, ra = records.get(a)!, f = g.final;
+      rh.pf += f.home; rh.pa += f.away; ra.pf += f.away; ra.pa += f.home;
+      if (f.home > f.away) { rh.w++; ra.l++; } else if (f.away > f.home) { ra.w++; rh.l++; } else { rh.t++; ra.t++; }
+      fold(h, g.usage.home); fold(a, g.usage.away);
+      await new Promise<void>(r => setImmediate(r));
+    }
+    for (const t of L.teams) for (const side of ['offense', 'defense'] as const) {
+      const b = books.get(t.id)!, u = weeklyPlaybookUpdate({ book: b[side], coach: coach(t, side === 'offense' ? 'OC' : 'DC'), team: t, usage: totals.get(t.id)!, lib, season: 1, week });
+      b[side] = u.book; if (u.change) changes.push(u.change);
+    }
+  }
+  return { records: [...records.values()], changes, plans };
+}

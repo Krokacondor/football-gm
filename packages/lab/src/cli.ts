@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { generateLeague } from '@fgm/people';
+import { gameCommand, seasonCommand } from './commands/game.js';
 import { inspectCommand } from './commands/inspect.js';
 import { libraryCheckCommand } from './commands/library-check.js';
 import { compareReport, playbookCommand } from './commands/playbook.js';
@@ -13,6 +14,8 @@ const usage = [
   'Usage:',
   '  npm run lab -- league --teams 16|32 --seed <n> [--json <path>]',
   '  npm run lab -- scrimmage [--league-seed 7] [--home T01 --away T02] [--seed 1] [--drives 6] [--out packages/viewer/public/recordings/scrimmage.json]',
+  '  npm run lab -- game [--seed 7] [--home ABBR --away ABBR] [--lean-home run|pass] [--lean-away run|pass] [--out packages/viewer/public/recordings/game.json]',
+  '  npm run lab -- season [--seed 7] [--weeks 3]',
   '  npm run lab -- stats [--plays 2000] [--seed 1]',
   '  npm run lab -- inspect [--play dagger-trips] [--call c3-sky] [--seed 1] [--flip true]',
   '  npm run lab -- library-check [--seed 1] [--opponents 3]',
@@ -30,6 +33,8 @@ switch (args[0]) {
     break;
   }
   case 'scrimmage': scrimmageCommand(flag); break;
+  case 'game': gameCommand(flag); break;
+  case 'season': await seasonCommand(flag); break;
   case 'stats': await statsCommand(flag); break;
   case 'inspect': inspectCommand(flag); break;
   case 'library-check': await libraryCheckCommand(flag); break;

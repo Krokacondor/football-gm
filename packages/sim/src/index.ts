@@ -44,6 +44,7 @@ export * from './game/decide.js';
 export * from './game/lean.js';
 export * from './game/pace.js';
 export * from './game/game.js';
+export * from './game/season.js';
 export * from './special/units.js';
 export * from './special/kick.js';
 export * from './special/library.js';
