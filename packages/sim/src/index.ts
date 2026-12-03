@@ -27,3 +27,4 @@ export * from './recording.js';
 export * from './calls.js';
 export * from './scrimmage.js';
 export * from './stats.js';
+export * from './smoke.js';
