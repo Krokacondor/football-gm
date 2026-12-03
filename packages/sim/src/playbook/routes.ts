@@ -31,7 +31,7 @@ const SHAPES: Record<RouteName, (d: number) => [number, number][]> = {
   tunnel: () => [[-0.5, 0.5], [-1, -3], [-1.5, -6]],
   sit: (d) => [[d, 0], [d - 0.5, 0]],
 };
-const DEFAULT_DEPTH: Record<RouteName, number> = {
+export const ROUTE_DEPTH: Record<RouteName, number> = {
   go: 0, seam: 0, slant: 2, out: 10, in: 10, dig: 14, post: 12, corner: 12, curl: 12, comeback: 15, flat: 1, drag: 3, wheel: 0, angle: 0, checkdown: 0, whip: 4,
   hitch: 6, fade: 0, swing: 0, arrow: 0, stick: 5, postCorner: 12, sluggo: 2, bubble: 0, tunnel: 0, sit: 8,
 };
@@ -39,6 +39,6 @@ const SIDELINE = 25.2;
 
 /** Absolute local waypoints for a receiver aligned at alignY (x of alignment is added by the caller via `origin`). */
 export function routePath(name: RouteName, depth: number | undefined, alignY: number, origin: { x: number } = { x: 0 }, ballY = 0): { x: number; y: number }[] {
-  const out = alignY - ballY >= 0 ? 1 : -1, d = depth ?? DEFAULT_DEPTH[name];
+  const out = alignY - ballY >= 0 ? 1 : -1, d = depth ?? ROUTE_DEPTH[name];
   return SHAPES[name](d).map(([dx, dy]) => ({ x: origin.x + dx, y: Math.max(-SIDELINE, Math.min(SIDELINE, alignY + dy * out)) }));
 }

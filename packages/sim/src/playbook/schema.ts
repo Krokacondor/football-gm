@@ -1,5 +1,6 @@
 import type { RouteName } from './routes.js';
 import { ROUTE_NAMES } from './routes.js';
+import { BEATS, OFF_SITUATIONS, type Beat, type OffSituation } from './situations.js';
 
 /** Local coords: offense attacks +x, LOS x = 0, ball at y = 0 before hash shift. Strong side drawn to the right (+y). */
 export type Personnel = '10' | '11' | '12' | '13' | '21' | '22' | '23' | '01' | '00';
@@ -30,13 +31,19 @@ export interface OffensePlay {
   run?: { concept: RunConcept; carrier: 'RB' | 'FB' | 'QB'; aimY: number };
   routes?: Partial<Record<string, { route: RouteName; depth?: number }>>;
   reads?: string[];
-  protection?: 'slide' | 'man';
+  protection?: 'slide' | 'man' | 'max';
   /** Play-action: the QB and back fake this run first; a boot rolls the QB away from the fake. */
   playAction?: { fake: RunConcept; boot?: boolean };
   /** Screens: linemen release at `release` s to block in front of the target; the QB throws only to the target. */
   screen?: { target: string; kind: 'rb' | 'wr' | 'te'; release: number };
   dropSteps: 0 | 3 | 5;
   tags: ('shortYardage' | 'quick' | 'deep')[];
+  /** Library metadata (plan C): the concept it was built from, its family, personnel, what it beats and the situations it fits. */
+  conceptId?: string;
+  family?: 'quick' | 'dropback' | 'vertical' | 'max' | 'redZone' | 'playAction' | 'screen' | 'run' | 'shortYardage';
+  personnel?: Personnel;
+  beats?: Beat[];
+  fits?: OffSituation[];
 }
 export type FrontRole = 'DL' | 'EDGE' | 'LB' | 'CB' | 'NB' | 'DB' | 'S';
 export type FrontSide = 'left' | 'right' | 'strong' | 'weak' | 'middle';
@@ -90,6 +97,9 @@ export function validateLibrary(lib: Library): string[] {
     const f = formations.get(p.formationId);
     if (!f) { errs.push(`play ${p.id}: unknown formation ${p.formationId}`); continue; }
     const has = new Set(f.slots.map(s => s.slot));
+    if (p.personnel && p.personnel !== f.personnel) errs.push(`play ${p.id}: personnel ${p.personnel} but formation is ${f.personnel}`);
+    for (const b of p.beats ?? []) if (!(BEATS as readonly string[]).includes(b)) errs.push(`play ${p.id}: unknown beats ${b}`);
+    for (const x of p.fits ?? []) if (!(OFF_SITUATIONS as readonly string[]).includes(x)) errs.push(`play ${p.id}: unknown fit ${x}`);
     if (p.kind === 'run' && (!p.run || !has.has(p.run.carrier))) errs.push(`play ${p.id}: run needs a carrier in the formation`);
     if (p.kind === 'pass') {
       if (!p.routes || Object.keys(p.routes).length < 2) errs.push(`play ${p.id}: pass needs at least 2 routes`);
