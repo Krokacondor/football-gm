@@ -6,7 +6,7 @@ import { assignCoverage, isDeep, LANDMARKS, type CoverAssignment } from '../rule
 import { ELIGIBLE, type Alignment } from '../playbook/align.js';
 import type { Front } from '../playbook/schema.js';
 import { chase, go, qbOf } from './common.js';
-import { drivenByBlock } from './rush.js';
+import { drivenByBlock, isDraw } from './rush.js';
 
 /** Assign coverage for the snap and give each defender a reaction time. */
 export function prepareCoverage(w: World): void {
@@ -19,7 +19,7 @@ export function prepareCoverage(w: World): void {
     // Seconds after the snap a defender recognises a run: linebackers fast, box safeties next, deep defenders last.
     const rr = effective(d, 'runRecognition', { tags: [...w.tags, 'runDefense'] });
     const box = d.x < 10.5, base = role === 'LB' || role === 'EDGE' ? 1.25 : box ? 1.7 : 2.2;
-    d.mem.runRead = clamp(base - 0.006 * rr + w.rng.normal(0, 0.15), 0.45, 2.6);
+    d.mem.runRead = clamp(base - 0.006 * rr + w.rng.normal(0, 0.15), 0.45, 2.6) + (isDraw(w) ? 0.5 : 0);
   }
 }
 const lagOf = (d: Actor, w: World) => (d.mem.react as number ?? 0.25) + ((d.mem.foolUntil as number ?? 0) > w.t ? (d.mem.foolBy as number ?? 0) : 0);

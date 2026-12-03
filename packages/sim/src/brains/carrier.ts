@@ -87,7 +87,8 @@ const concept = (w: World) => w.play!.run!.concept;
 function giveBall(w: World, qb: Actor, rb: Actor, kind: 'handoff' | 'keep', ok = true): void {
   const s = (w.shared.runSign as number) ?? 1, aimAbs = w.losY + (w.shared.aimY as number);
   w.ball.mode = 'held'; w.ball.flight = undefined; w.ball.holder = rb; w.carrier = rb; rb.mem.since = w.t - 0.1;
-  rb.mem.aim = concept(w) === 'toss' ? [[-1.6, aimAbs]] : [[-2.4, aimAbs - s * 0.6], [0.3, aimAbs]];
+  const c = concept(w);
+  rb.mem.aim = c === 'toss' ? [[-1.6, aimAbs]] : c === 'draw' || c === 'qbDraw' ? [[0.3, aimAbs]] : [[-2.4, aimAbs - s * 0.6], [0.3, aimAbs]];
   rb.mem.head = Math.atan2(aimAbs - rb.y, 4);
   w.events.push({ t: w.t, kind, actor: rb.id });
   if (kind === 'handoff') w.log.add({ kind: 'mesh', actors: rb === qb ? [qb.id] : [qb.id, rb.id], inputs: {}, ok, outcome: ok ? 'clean handoff' : 'bobbled pitch, recovered' });
@@ -104,8 +105,8 @@ export const qbHandoff: Brain = (qb, w) => {
   if (w.ball.holder !== qb) return;
   if (rb === qb) {
     // Sneak: the QB is the runner from the snap. QB draw: drop, show pass, then keep.
-    if (c === 'sneak' || w.t >= 0.9) { giveBall(w, qb, qb, 'keep'); return; }
-    go(qb, w, (qb.mem.sx as number) - 2, w.losY, { k: 0.5 }); return;
+    if (c === 'sneak' || w.t >= 0.8) { giveBall(w, qb, qb, 'keep'); return; }
+    go(qb, w, (qb.mem.sx as number) - 1, w.losY, { k: 0.5 }); return;
   }
   if (c === 'toss') {
     // Pitch once the runner will catch it well outside the QB.
@@ -117,7 +118,7 @@ export const qbHandoff: Brain = (qb, w) => {
     return;
   }
   const draw = c === 'draw';
-  if (draw) go(qb, w, (qb.mem.sx as number) - 2, w.losY - s * 0.2, { k: 0.5 });
+  if (draw) go(qb, w, (qb.mem.sx as number) - 1, w.losY - s * 0.2, { k: 0.5 });
   else go(qb, w, under ? -3.2 : -5.3, w.losY - s * (under ? 0.5 : 0.1), { k: under ? 0.75 : 0.3 });
   const minT = draw ? 0.85 : c === 'dive' ? 0.3 : 0.5;
   if (w.t > minT && Math.hypot(rb.x - qb.x, rb.y - qb.y) < 1.15) giveBall(w, qb, rb, 'handoff');

@@ -31,6 +31,8 @@ export interface OffensePlay {
   routes?: Partial<Record<string, { route: RouteName; depth?: number }>>;
   reads?: string[];
   protection?: 'slide' | 'man';
+  /** Screens: linemen release at `release` s to block in front of the target; the QB throws only to the target. */
+  screen?: { target: string; kind: 'rb' | 'wr' | 'te'; release: number };
   dropSteps: 0 | 3 | 5;
   tags: ('shortYardage' | 'quick' | 'deep')[];
 }
@@ -95,6 +97,7 @@ export function validateLibrary(lib: Library): string[] {
       }
       for (const r of p.reads ?? []) if (!p.routes?.[r]) errs.push(`play ${p.id}: read ${r} has no route`);
       if (!p.reads?.length) errs.push(`play ${p.id}: pass needs reads`);
+      if (p.screen && !p.routes?.[p.screen.target]) errs.push(`play ${p.id}: screen target ${p.screen.target} has no route`);
     }
   }
   for (const fr of lib.fronts) {

@@ -27,10 +27,13 @@ export const passRush: Brain = (self, w) => {
   else go(self, w, -2.6, w.losY + (self.y - w.losY) * 0.9, { k: 0.85, arrive: false });
 };
 
+/** Draws show pass first: run reads come later. */
+export const isDraw = (w: World): boolean => w.play?.run?.concept === 'draw' || w.play?.run?.concept === 'qbDraw';
+
 /** Down linemen on run plays: attack, read, then pursue the ball. */
 export const runFit: Brain = (self, w) => {
   if (drivenByBlock(self, w)) return;
-  if (self.mem.readAt === undefined) self.mem.readAt = clamp(0.62 - effective(self, 'runRecognition', { tags: w.tags }) * 0.003 + w.rng.normal(0, 0.09), 0.2, 0.9) + 0.3;
+  if (self.mem.readAt === undefined) self.mem.readAt = clamp(0.62 - effective(self, 'runRecognition', { tags: w.tags }) * 0.003 + w.rng.normal(0, 0.09), 0.2, 0.9) + 0.3 + (isDraw(w) ? 0.5 : 0);
   const c = ballThreat(w);
   if (w.t < (self.mem.readAt as number) || !c) { go(self, w, -1.2, w.losY + (self.y - w.losY) * 0.95, { k: 0.8, arrive: false }); return; }
   chase(self, w, c, 0.95);

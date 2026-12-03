@@ -5,6 +5,7 @@ import { attemptTackles, whistleSystem } from './contact.js';
 import { runBlockRules } from './rules/runblock.js';
 import { manCover, prepareCoverage, robber, spy, zoneCover } from './brains/coverage.js';
 import { qbPass } from './brains/qb.js';
+import { qbScreen, screenBlock } from './brains/screen.js';
 import { prepareRoutes, routeRunner } from './brains/routes.js';
 import { passRush, runFit } from './brains/rush.js';
 import { addBlock, type World } from './engine.js';
@@ -33,10 +34,11 @@ export function setupPlay(w: World): void {
   w.carrierBrain = carrier;
   if (play.kind === 'pass') {
     const rushers = Object.entries(cover).filter(([, c]) => c.kind === 'rush').map(([s]) => s);
-    const blocks = protectionRules(play, w.shared.offAlign as Alignment[], w.shared.defAlign as Alignment[], rushers);
+    const blocks = protectionRules(play, w.shared.offAlign as Alignment[], w.shared.defAlign as Alignment[], rushers).filter(b => b.blocker !== play.screen?.target);
     for (const b of blocks) addBlock(w, b);
     for (const o of w.actors.filter(a => a.side === 'O')) {
-      if (o.slot === 'QB') w.brains.set(o.id, qbPass);
+      if (o.slot === 'QB') w.brains.set(o.id, play.screen ? qbScreen : qbPass);
+      else if (play.screen && OL.includes(o.slot)) w.brains.set(o.id, screenBlock);
       else if (OL.includes(o.slot) || blocks.some(b => b.blocker === o.slot)) w.brains.set(o.id, passBlock);
       else if (play.routes?.[o.slot]) w.brains.set(o.id, routeRunner);
       else w.brains.set(o.id, passBlock);

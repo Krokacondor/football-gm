@@ -72,7 +72,7 @@ function tryLane(w: World, qb: Actor, why: string): boolean {
   return ok;
 }
 
-function throwTo(w: World, qb: Actor, e: ThrowEval, hurried: number, ctx: RatingCtx): void {
+export function throwTo(w: World, qb: Actor, e: ThrowEval, hurried: number, ctx: RatingCtx): void {
   const target = w.byId.get(e.target)!, dist = Math.hypot(e.x - qb.x, e.y - qb.y);
   const s = throwScatter(w.rng, qb, dist, hurried, ctx.tags), off = Math.hypot(s.dx, s.dy);
   w.log.add({ kind: 'throw', actors: [qb.id, target.id], inputs: { distance: Math.round(dist), hurried: Math.round(hurried * 10) / 10 }, ok: off < 1.1,
