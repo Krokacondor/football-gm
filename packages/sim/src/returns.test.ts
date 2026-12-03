@@ -20,7 +20,7 @@ test('fumbles leave a loose ball that someone recovers', () => {
 });
 // Ruling: the plan's run-from-the-1 scenario gains 1–2 yards nearly every time; a dropback from the 2 against a 7-man rush gives sacks in the end zone.
 test('a carrier downed behind his own goal line is a safety', () => {
-  const rs = range(200).map(s => runOn(LIBRARY, 'gun-empty-32/verts', 'nickel-245/zero-max', s, { losX: 2 }));
+  const rs = range(200).map(s => runOn(LIBRARY, 'gun-dbl/smash', 'nickel-245/zero-max', s, { losX: 2 }));
   for (const r of rs.filter(r => r.outcome.safety)) expect(r.outcome.spotX).toBeLessThanOrEqual(0);
   expect(rs.some(r => r.outcome.safety)).toBe(true);
 });
