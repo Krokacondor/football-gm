@@ -48,15 +48,20 @@ D2 is written when this lands. Plan E (calibration) follows D2.
 - **Coaches never change the playbook or game plan during a game (§10.4).** Every scrimmage call comes from the week's game plan, and special-teams calls come from the special-teams library.
 - **§6:**
   - `@fgm/sim` stays pure. Identical inputs, seed and engine version give an identical game.
-  - Recordings are divided into timed plays, and a full broadcast should last about 45 minutes.
+  - Recordings are divided into timed plays.
   - The viewer draws only.
+- **Time between plays stays short [Owner, 2026-12-03].** Viewers should not sit through dead time:
+  - After a normal huddle the broadcast jumps straight to the next play's formation.
+  - Hurry-up and spikes are shown, with players racing to the line, because the urgency is the point.
+  - Breaks (score, change of possession, timeout, quarter, half) are short cards.
+  - A full broadcast therefore lasts about 15–30 minutes, not the 45 the spec first assumed. §6 is updated to match.
 - **Rating use:** all of it goes through `effective()`. Traits never change a decision or force an outcome.
 - **Versions:** `ENGINE_VERSION` becomes `'d1'` and the recording `format` becomes `2`.
 - **Kept working:**
   - `simulateScrimmage` (the viewer's dev path)
   - `CORE_LIBRARY` stats and bands
   - all plan C tests
-- **Calibration is not this plan's job.** Assert behaviour and legality, not pro ranges, except the broadcast length (38–52 min) and game runtime (< 10 s, acceptance 3).
+- **Calibration is not this plan's job.** Assert behaviour and legality, not pro ranges, except the broadcast length (15–30 min) and game runtime (< 10 s, acceptance 3).
 
 ## Review Focus
 
@@ -807,14 +812,17 @@ test('a 50/50 coach asked to run becomes about 55/45', () => { expect(leanShift(
     - `timeouts: { home: number; away: number }`
     - `phase: 'scrimmage'|'kickoff'|'punt'|'fieldGoal'|'try'|'kneel'|'spike'`
     - `flags: { foul: string; side: 'home'|'away'; player: string; accepted: boolean }[]`
-    - `gap: { kind: GapKind; seconds: number }`: the broadcast gap before the next snap
+    - `gap: { kind: GapKind; seconds: number }`: the broadcast gap before the next snap (**broadcast** time, not game time)
   - `PlayKind` gains `'special'` and `'marker'`. Markers are zero-frame records for a quarter end, halftime, the two-minute warning and timeouts, with a summary.
   - `type GapKind = 'huddle'|'hurry'|'spike'|'kneel'|'timeout'|'change'|'score'|'quarter'|'half'|'twoMinute'`.
-  - `gapSeconds(kind: GapKind, gameSeconds: number): number` (`pace.ts`). Exact values:
-    - huddle 9–12 (scaled by game seconds used)
-    - hurry 4–5, spike 3, kneel 6
-    - timeout 8, change of possession 12, after a score 14
-    - quarter 6, half 20, two-minute warning 8
+  - `gapSeconds(kind: GapKind, travel: number): number` (`pace.ts`). Exact values, in broadcast seconds:
+    - huddle 0.6 (a cut)
+    - hurry: the time for the furthest player to jog to his spot at 6 yd/s, plus 0.5, capped at 5
+    - spike: the same at a sprint (8 yd/s), plus 0.4 to set and spike, capped at 5
+    - kneel 0.8
+    - timeout, two-minute warning and change of possession 1.5 (card)
+    - after a score 2, quarter 2, half 3
+  - `travel` is the distance in yards the furthest player must cover to reach the next formation. The **game** clock still runs off the full huddle time (25–34 s), whatever the broadcast shows.
   - **The loop:**
     - Kickoff.
     - Each snap: decisions (Task 10), pre-snap fouls, the call (game plan or special-teams library), simulate, apply the result (Tasks 2 and 8 with acceptance), clock (Task 1), then the gap.
@@ -843,8 +851,10 @@ test('deterministic, and runs in under 10 seconds', () => {
   const t0 = performance.now(), a = simulateGame(opts(3)), ms = performance.now() - t0, b = simulateGame(opts(3));
   expect(JSON.stringify(a)).toBe(JSON.stringify(b)); expect(ms).toBeLessThan(10000); expect(a.engineVersion).toBe('d1');
 });
-test('broadcast lasts 38–52 minutes and gap kinds follow the clock', () => {
-  const g = simulateGame(opts(4)), mins = totalDuration(g) / 60; expect(mins).toBeGreaterThan(38); expect(mins).toBeLessThan(52);
+test('broadcast is short (15–30 minutes), huddles are cuts, and gap kinds follow the clock', () => {
+  const g = simulateGame(opts(4)), mins = totalDuration(g) / 60; expect(mins).toBeGreaterThan(15); expect(mins).toBeLessThan(30);
+  for (const p of g.plays.filter(p => p.gap.kind === 'huddle')) expect(p.gap.seconds).toBeLessThanOrEqual(0.6);
+  for (const p of g.plays.filter(p => p.gap.kind === 'hurry' || p.gap.kind === 'spike')) { expect(p.gap.seconds).toBeGreaterThan(1); expect(p.gap.seconds).toBeLessThanOrEqual(5); }
   const late = g.plays.filter(p => p.quarter === 4 && p.clockBefore < 120 && p.phase === 'scrimmage');
   if (late.some(p => g.decisions.some(d => d.kind === 'tempo' && d.note.includes('hurry')))) expect(late.some(p => p.gap.kind === 'hurry')).toBe(true);
 });
@@ -919,10 +929,11 @@ test('a 16-team league plays two full weeks with no errors; books change only wi
 - Produces:
   - **`scoreboardAt`** gains `quarter`, `clock` (shown as `m:ss`) and `timeouts`. During a play the clock runs down smoothly from `clockBefore` to `clockAfter`.
   - **Gaps by kind** (`positionsAt`):
-    - `huddle`: the offense gathers 7 yd behind the ball for about 60% of the gap, then breaks to the line. The defense walks to its alignment.
-    - `hurry`: everyone jogs straight to their spots at 6 yd/s.
-    - `spike` and `kneel`: a quick set.
-    - `change`, `score`, `quarter`, `half`, `timeout`, `twoMinute`: players who leave the field walk to their sideline, and new players walk on from it. A card shows the event.
+    - `huddle`: a cut. A quick fade (≤ 0.6 s) straight into the next formation, already set. Nobody walks.
+    - `hurry`: everyone jogs straight to their spots at 6 yd/s and the snap follows as soon as the last player sets.
+    - `spike`: the offense sprints to the line at 8 yd/s, the QB takes the snap and throws the ball into the ground.
+    - `kneel`: a cut to the victory formation.
+    - `change`, `score`, `quarter`, `half`, `timeout`, `twoMinute`: a short card over a cut to the next formation; no walking on or off.
     - Format 1 recordings keep today's 4 yd/s walk.
   - **Drawing:** a yellow flag marker at the foul spot, and kick arcs drawn from ball height. Special plays are labelled with their unit (e.g. "Punt: standard").
 
@@ -934,18 +945,24 @@ test('scoreboard shows quarter, clock and timeouts, and the clock runs during a 
   const a = scoreboardAt(g, p.startT + 0.1), b = scoreboardAt(g, p.startT + p.duration - 0.1);
   expect(a.quarter).toBe(p.quarter); expect(a.clock).toBeGreaterThan(b.clock); expect(b.clock).toBeGreaterThanOrEqual(p.clockAfter);
 });
-test('huddle gaps gather the offense behind the ball before the break; hurry gaps go straight to the line', () => {
-  const g = fixtureGame(), h = g.plays.findIndex(p => p.gap.kind === 'huddle');
-  const mid = positionsAt(g, g.plays[h].startT + g.plays[h].duration + g.plays[h].gap.seconds * 0.4);
-  expect(offenseSpread(mid)).toBeLessThan(6);     // gathered
+test('after a huddle the next formation is already set: no walking', () => {
+  const g = fixtureGame(), h = g.plays.findIndex((p, i) => p.gap.kind === 'huddle' && g.plays[i + 1]?.frames.length);
+  const end = g.plays[h].startT + g.plays[h].duration, next = g.plays[h + 1];
+  expect(next.startT - end).toBeLessThanOrEqual(0.6 + 1e-6);
+  const v = positionsAt(g, end + 0.59), f0 = decodeFrame(next.frames[0]);
+  for (let k = 0; k < 44; k++) expect(Math.abs(v.pos[k] - f0.pos[k])).toBeLessThan(0.01);
 });
-test('players who leave the field walk to their sideline', () => {
-  const g = fixtureGame(), k = g.plays.findIndex(p => p.gap.kind === 'change'); const v = positionsAt(g, g.plays[k].startT + g.plays[k].duration + g.plays[k].gap.seconds * 0.8);
-  expect(v.pos.length).toBe(44);
+test('hurry-up and spike gaps show players racing to the line, never faster than their sprint', () => {
+  const g = fixtureGame(), k = g.plays.findIndex(p => p.gap.kind === 'hurry' || p.gap.kind === 'spike');
+  if (k < 0) return;
+  const end = g.plays[k].startT + g.plays[k].duration, a = positionsAt(g, end + 0.2), b = positionsAt(g, end + 0.4);
+  const vmax = g.plays[k].gap.kind === 'spike' ? 8 : 6;
+  for (let i = 0; i < 22; i++) expect(Math.hypot(b.pos[2 * i] - a.pos[2 * i], b.pos[2 * i + 1] - a.pos[2 * i + 1]) / 0.2).toBeLessThanOrEqual(vmax + 0.01);
+  expect(Math.max(...range(22).map(i => Math.hypot(b.pos[2 * i] - a.pos[2 * i], b.pos[2 * i + 1] - a.pos[2 * i + 1])))).toBeGreaterThan(0.3);
 });
 ```
 
-`fixtureGame()` simulates one game (league seed 7, seed 1) and caches it. `offenseSpread(view)` is the largest distance of an offensive player from the offense's centroid.
+`fixtureGame()` simulates one game (league seed 7, seed 1) and caches it. Pick a seed whose game has a hurry-up or spike gap (late trailing drive), and keep the `if (k < 0) return` guard only as a safety.
 
 - [ ] **Step 2: Run them and confirm they fail.** Expected: FAIL.
 - [ ] **Step 3: Implement.**
@@ -954,8 +971,8 @@ test('players who leave the field walk to their sideline', () => {
   2. With Playwright, check each of these:
      - the scoreboard shows the quarter, clock and timeouts
      - a kickoff, a punt and a field goal render with an arc
-     - a huddle gap gathers the offense, then breaks
-     - a late-game hurry-up gap jogs straight to the line
+     - after a huddle the next play appears at once, with no walking
+     - a late-game hurry-up or spike shows players racing to the line
      - a flag marker appears on a penalty
      - the halftime card shows
      - there are no console errors
@@ -978,9 +995,11 @@ test('players who leave the field walk to their sideline', () => {
   | §14 acceptance 1 and 3 | Tasks 12–13 |
   | §14 acceptance 5 (fourth downs and clock) | Tasks 9–10 |
   | §14 acceptance 6 | Task 11 |
-  | §6 45-minute broadcast | Task 12 |
+  | §6 broadcast length (now 15–30 min, owner's 2026-12-03 decision) | Task 12 |
 
 - **Deliberately out of this plan:**
   - D2: weather, injuries, pre-snap recognition, audibles, motion, rotation, adjustments (§11.4), home-field communication beyond the existing `road` tag
   - Plan E: calibration
-- **The user's note** that time between plays comes from the clock, so huddle, hurry-up and spike look different: Tasks 10, 12 and 14.
+- **The owner's notes on time between plays:**
+  - The game clock drives which kind of gap it is: Tasks 10 and 12.
+  - The broadcast keeps it fast: huddles are cuts, hurry-up and spikes are shown at speed, and breaks are short cards: Tasks 12 and 14.

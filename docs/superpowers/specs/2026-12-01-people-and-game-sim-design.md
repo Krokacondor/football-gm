@@ -84,7 +84,7 @@ Rules:
 
 - Identical inputs, seed and engine version give an identical game on the same runtime.
 - Store recordings rather than re-simulating in browsers, because math results can vary between runtimes and engine versions. A recording holds seed, engine version, play calls, checks, results, and positions at 10 samples a second or better; the viewer interpolates.
-- A recording is divided into timed plays so project 2 can release it progressively. Nobody may receive a future play before it airs. A full broadcast should last about 45 minutes; project 1's viewer also allows pause, seek and speed for testing.
+- A recording is divided into timed plays so project 2 can release it progressively. Nobody may receive a future play before it airs. Time between plays goes by fast [Owner, 2026-12-03]: after a normal huddle the broadcast cuts straight to the next play; hurry-up and spikes are shown with players racing to the line; breaks are short cards. A full broadcast therefore lasts about 15–30 minutes. Project 1's viewer also allows pause, seek and speed for testing.
 - Drawing is separate from positions, so circles can later contain faces [Owner]. Initially a circle shows team color and position [Owner].
 
 ## 7. People
@@ -268,7 +268,7 @@ Small changes between drives and larger ones at halftime [Owner]. Coaches observ
 - Score, clock, down and distance, possession, timeouts, last play, drive summary and play-by-play.
 - Circles with team color and position. Colors are chosen to stay distinguishable, with home and away marks that do not rely on color alone.
 - Ball visible in flight and possession clearly marked. Tackles show momentum and finish; overlapping bodies separate enough to read.
-- Presentation fills time between plays (huddle, substitutions, alignment) with sensible movement.
+- Time between plays is kept short (see §6): huddles are cuts to the next formation; hurry-up and spikes show players racing to the line; substitutions happen during cuts and cards.
 - Testing mode adds pause, seek, speed, assignments and checks. The audience view hides checks.
 - Keyboard-usable controls and reduced-motion support. Works at phone width with the field in landscape.
 - Visual identity is left to a separate Impeccable pass after the football works. It must be original, not resembling DFL or DDS.
