@@ -1,7 +1,7 @@
-import type { DefenseCall, Formation, Front, FrontSide } from './schema.js';
+import { slotRole, type DefenseCall, type Formation, type Front, type FrontSide } from './schema.js';
 
 export interface Alignment { slot: string; x: number; y: number }
-export const ELIGIBLE = ['X', 'Z', 'H', 'H2', 'Y', 'Y2', 'RB', 'FB'] as const;
+export const ELIGIBLE = ['X', 'Z', 'H', 'H2', 'H3', 'Y', 'Y2', 'Y3', 'RB', 'FB'] as const;
 const BACKS = ['RB', 'FB'];
 const WIDE = 12, SPACING = 3, EDGE = 25.5;
 
@@ -44,7 +44,7 @@ function techniqueY(tech: number, s: number, off: Alignment[], losY: number): nu
   const get = (slot: string) => off.find(a => a.slot === slot)!.y;
   if (s === 0) return get('C');
   const g = get(s < 0 ? 'LG' : 'RG'), t = get(s < 0 ? 'LT' : 'RT');
-  const te = off.find(a => (a.slot === 'Y' || a.slot === 'Y2') && a.x > -1.1 && Math.sign(a.y - losY) === s && Math.abs(a.y - t) < 3.5);
+  const te = off.find(a => slotRole(a.slot) === 'TE' && a.x > -1.1 && Math.sign(a.y - losY) === s && Math.abs(a.y - t) < 3.5);
   switch (tech) {
     case 0: return get('C');
     case 1: return (get('C') + g) / 2;

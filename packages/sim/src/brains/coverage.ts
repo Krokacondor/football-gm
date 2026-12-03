@@ -3,7 +3,7 @@ import { past, type Brain, type World } from '../engine.js';
 import type { Actor } from '../actors.js';
 import { effective } from '../ratings.js';
 import { assignCoverage, isDeep, LANDMARKS, type CoverAssignment } from '../rules/coverage.js';
-import type { Alignment } from '../playbook/align.js';
+import { ELIGIBLE, type Alignment } from '../playbook/align.js';
 import type { Front } from '../playbook/schema.js';
 import { chase, go, qbOf } from './common.js';
 import { drivenByBlock } from './rush.js';
@@ -65,7 +65,7 @@ export const zoneCover: Brain = (self, w) => {
   const c = (w.shared.cover as Record<string, CoverAssignment>)[self.slot];
   if (!c || c.kind !== 'zone') { if (c?.kind === 'robber') robber(self, w); return; }
   const lm = LANDMARKS[c.landmark], cy = w.losY * 0.5 + lm.y;
-  const recv = w.actors.filter(a => a.side === 'O' && ['X', 'Z', 'H', 'H2', 'Y', 'Y2', 'RB', 'FB'].includes(a.slot));
+  const recv = w.actors.filter(a => a.side === 'O' && (ELIGIBLE as readonly string[]).includes(a.slot));
   if (isDeep(c.landmark)) {
     const threats = recv.filter(r => r.y - w.losY * 0.5 >= lm.lo! && r.y - w.losY * 0.5 <= lm.hi! && r.x > 5).sort((a, b) => b.x - a.x).slice(0, 2);
     let x = lm.x, y = cy;

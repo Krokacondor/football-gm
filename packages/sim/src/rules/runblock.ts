@@ -1,5 +1,5 @@
 import type { Alignment } from '../playbook/align.js';
-import type { RunConcept } from '../playbook/schema.js';
+import { slotRole, type RunConcept } from '../playbook/schema.js';
 import type { BlockAssignment } from './protection.js';
 
 const OL = ['LT', 'LG', 'C', 'RG', 'RT'];
@@ -45,12 +45,12 @@ export function runBlockRules(concept: RunConcept, aimY: number, off: Alignment[
     if (fb) { const lb = nearestLb(aimAbs, usedLb); if (lb) usedLb.add(lb.slot); out.push({ blocker: 'FB', kind: 'lead', target: lb?.slot, dir: [0.9, s * 0.3] }); }
   }
   // Tight ends: block the nearest unblocked man on their side; receivers stalk the nearest defensive back.
-  for (const te of off.filter(a => a.slot === 'Y' || a.slot === 'Y2')) {
+  for (const te of off.filter(a => slotRole(a.slot) === 'TE')) {
     const t = [...dl, ...lbs].filter(d => !usedDl.has(d.slot) && !usedLb.has(d.slot)).sort((a, b) => Math.hypot(a.x - te.x, a.y - te.y) - Math.hypot(b.x - te.x, b.y - te.y))[0];
     if (t) { (dl.includes(t) ? usedDl : usedLb).add(t.slot); out.push({ blocker: te.slot, kind: 'run', target: t.slot, dir: [0.6, Math.sign(te.y - ball) * 0.8] }); }
   }
   const dbs = def.filter(d => d.x >= 4 && !lbs.includes(d));
-  for (const wr of off.filter(a => ['X', 'Z', 'H', 'H2'].includes(a.slot))) {
+  for (const wr of off.filter(a => slotRole(a.slot) === 'WR')) {
     const t = dbs.sort((a, b) => Math.abs(a.y - wr.y) - Math.abs(b.y - wr.y))[0];
     if (t) out.push({ blocker: wr.slot, kind: 'stalk', target: t.slot, dir: [0.9, Math.sign(wr.y - ball) * 0.3] });
   }

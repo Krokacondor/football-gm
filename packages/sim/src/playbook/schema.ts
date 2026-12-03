@@ -1,10 +1,26 @@
-import type { Personnel } from '../actors.js';
 import type { RouteName } from './routes.js';
 import { ROUTE_NAMES } from './routes.js';
 
 /** Local coords: offense attacks +x, LOS x = 0, ball at y = 0 before hash shift. Strong side drawn to the right (+y). */
+export type Personnel = '10' | '11' | '12' | '13' | '21' | '22' | '23' | '01' | '00';
+export const PERSONNEL_SLOTS: Record<Personnel, string[]> = {
+  '10': ['X', 'Z', 'H', 'H2', 'RB'], '11': ['X', 'Z', 'H', 'Y', 'RB'], '12': ['X', 'Z', 'Y', 'Y2', 'RB'], '13': ['X', 'Y', 'Y2', 'Y3', 'RB'],
+  '21': ['X', 'Z', 'Y', 'FB', 'RB'], '22': ['X', 'Y', 'Y2', 'FB', 'RB'], '23': ['Y', 'Y2', 'Y3', 'FB', 'RB'],
+  '01': ['X', 'Z', 'H', 'H2', 'Y'], '00': ['X', 'Z', 'H', 'H2', 'H3'],
+};
+export type SlotRole = 'QB' | 'OL' | 'WR' | 'TE' | 'RB' | 'FB';
+const ROLES: Record<string, SlotRole> = { QB: 'QB', LT: 'OL', LG: 'OL', C: 'OL', RG: 'OL', RT: 'OL', X: 'WR', Z: 'WR', H: 'WR', H2: 'WR', H3: 'WR',
+  Y: 'TE', Y2: 'TE', Y3: 'TE', RB: 'RB', FB: 'FB' };
+/** The football role of an offensive slot. */
+export function slotRole(slot: string): SlotRole {
+  const r = ROLES[slot];
+  if (!r) throw new Error(`unknown offensive slot ${slot}`);
+  return r;
+}
+export type FormationFamily = 'spread' | 'trips' | 'bunch' | 'empty' | 'ace' | 'twoTE' | 'pistol' | 'iForm' | 'split' | 'heavy' | 'goalLine';
 export interface Formation {
   id: string; name: string; personnel: Personnel; under: boolean;
+  family: FormationFamily; backfield: 'under' | 'gun' | 'pistol';
   slots: { slot: string; x: number; y: number }[];
 }
 export type RunConcept = 'insideZone' | 'outsideZone' | 'power';
@@ -40,9 +56,6 @@ export interface DefenseCall {
 }
 export interface Library { formations: Formation[]; offense: OffensePlay[]; fronts: Front[]; defense: DefenseCall[] }
 
-const PERSONNEL_SLOTS: Record<Personnel, string[]> = {
-  '11': ['X', 'Z', 'H', 'Y', 'RB'], '12': ['X', 'Z', 'Y', 'Y2', 'RB'], '21': ['X', 'Z', 'Y', 'FB', 'RB'], '10': ['X', 'Z', 'H', 'H2', 'RB'],
-};
 const BASE_SLOTS = ['QB', 'LT', 'LG', 'C', 'RG', 'RT'];
 
 const SIDE_SWAP: Record<string, string> = { LT: 'RT', RT: 'LT', LG: 'RG', RG: 'LG' };
@@ -59,6 +72,7 @@ export function validateLibrary(lib: Library): string[] {
     if (JSON.stringify(slots) !== JSON.stringify(want)) errs.push(`formation ${f.id}: slots ${slots} do not match personnel ${f.personnel}`);
     if (f.slots.filter(s => s.x > -1.1).length !== 7) errs.push(`formation ${f.id}: must have 7 on the line`);
     if (f.slots.some(s => s.x > -0.3)) errs.push(`formation ${f.id}: offside`);
+    if (!f.family || !f.backfield) errs.push(`formation ${f.id}: family and backfield required`);
   }
   for (const p of lib.offense) {
     const f = formations.get(p.formationId);

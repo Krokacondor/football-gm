@@ -2,6 +2,8 @@ import type { Position, Ratings } from '@fgm/core';
 import { overall, type Player, type Team } from '@fgm/people';
 import { limitsFor, type Body, type Limits } from './kinematics.js';
 import { effective } from './ratings.js';
+import { PERSONNEL_SLOTS, slotRole, type Personnel } from './playbook/schema.js';
+export type { Personnel };
 
 export type Side = 'O' | 'D';
 export interface Actor extends Body {
@@ -10,7 +12,6 @@ export interface Actor extends Body {
   lim: Limits; brain: string;
   mem: Record<string, number | string | boolean | undefined | [number, number][]>;
 }
-export type Personnel = '11' | '12' | '21' | '10';
 const TIRED = 0.85;
 
 export function makeActor(p: Player, side: Side, slot: string, x: number, y: number, fatigue: number): Actor {
@@ -24,7 +25,7 @@ export function makeActor(p: Player, side: Side, slot: string, x: number, y: num
 function filler(team: Team, fatigue: ReadonlyMap<string, number>) {
   const used = new Set<string>(), byId = new Map(team.players.map(p => [p.id, p]));
   return (ids: readonly string[], pos: Position): Player => {
-    const avail = ids.filter(id => !used.has(id));
+    const avail = ids.filter(id => id !== undefined && !used.has(id) && byId.has(id));
     const fallback = [...team.players].filter(p => !used.has(p.id)).sort((a, b) => overall(b.ratings, pos) - overall(a.ratings, pos) || a.id.localeCompare(b.id)).map(p => p.id);
     const pool = avail.length > 0 ? avail : fallback;
     const id = pool.find(i => (fatigue.get(i) ?? 0) < TIRED) ?? pool[0];
@@ -33,19 +34,23 @@ function filler(team: Team, fatigue: ReadonlyMap<string, number>) {
   };
 }
 
+const FILL_ORDER = ['RB', 'X', 'Z', 'H', 'H2', 'H3', 'Y', 'Y2', 'Y3', 'FB'];
+const PRIMARY: Record<string, 'WR1' | 'WR2' | 'WR3' | 'TE1' | 'TE2'> = { X: 'WR1', Z: 'WR2', H: 'WR3', Y: 'TE1', Y2: 'TE2' };
+
+/** QB and line, then the personnel group's skill slots from their depth lists; any gap falls back to the best player for that role. */
 export function offenseLineup(team: Team, personnel: Personnel, fatigue: ReadonlyMap<string, number>): Map<string, Player> {
   const d = team.depth.offense, take = filler(team, fatigue), m = new Map<string, Player>();
-  const wr = [...d.WR1, ...d.WR2, ...d.WR3].filter((id, i, a) => a.indexOf(id) === i);
-  const te = [...d.TE1, ...d.TE2].filter((id, i, a) => a.indexOf(id) === i);
+  const uniq = (ids: string[]) => ids.filter((id, i, a) => a.indexOf(id) === i);
+  const wr = uniq([...d.WR1, ...d.WR2, ...d.WR3]), te = uniq([...d.TE1, ...d.TE2]);
   m.set('QB', take(d.QB, 'QB'));
   for (const s of ['LT', 'LG', 'C', 'RG', 'RT'] as const) m.set(s, take(d[s], s === 'C' ? 'C' : s.endsWith('T') ? 'OT' : 'OG'));
-  m.set('RB', take(d.RB, 'RB'));
-  m.set('X', take([d.WR1[0], ...wr], 'WR')); m.set('Z', take([d.WR2[0], ...wr], 'WR'));
-  if (personnel === '11' || personnel === '10') m.set('H', take([d.WR3[0], ...wr], 'WR'));
-  if (personnel === '10') m.set('H2', take(wr, 'WR'));
-  if (personnel !== '10') m.set('Y', take([d.TE1[0], ...te], 'TE'));
-  if (personnel === '12') m.set('Y2', take([d.TE2[0], ...te], 'TE'));
-  if (personnel === '21') m.set('FB', take(d.FB, 'FB'));
+  const want = PERSONNEL_SLOTS[personnel];
+  for (const slot of FILL_ORDER.filter(s => want.includes(s))) {
+    const role = slotRole(slot), first = PRIMARY[slot] ? [d[PRIMARY[slot]][0]] : [];
+    if (role === 'WR') m.set(slot, take([...first, ...wr], 'WR'));
+    else if (role === 'TE') m.set(slot, take([...first, ...te], 'TE'));
+    else m.set(slot, role === 'RB' ? take(d.RB, 'RB') : take(d.FB, 'FB'));
+  }
   return m;
 }
 

@@ -1,5 +1,5 @@
-import { createRng, RATING_KEYS, type Position, type Ratings } from '@fgm/core';
-import { generatePlayer, type Player } from '@fgm/people';
+import { createRng, RATING_KEYS, ROSTER_MINIMUMS, type Position, type Ratings } from '@fgm/core';
+import { generatePlayer, overall, type Player, type Team } from '@fgm/people';
 import { makeActor, type Actor, type Side } from './actors.js';
 
 /** Test helper: a player with every rating at `base` plus overrides. */
@@ -29,7 +29,7 @@ export function alignedWorld(playId: string, callId: string, o: { seed?: number;
   const f = lib.formations.find(x => x.id === play.formationId)!, off = alignOffense(f, losY), ranks = receiverRanks(off, losY);
   const front = resolveFront(lib, call, o.is34 ?? false), def = alignDefense(front, call, off, ranks, losY);
   const posOf = (slot: string, side: Side): Position => side === 'O'
-    ? ({ QB: 'QB', RB: 'RB', FB: 'FB', X: 'WR', Z: 'WR', H: 'WR', H2: 'WR', Y: 'TE', Y2: 'TE', LT: 'OT', RT: 'OT', LG: 'OG', RG: 'OG', C: 'C' } as Record<string, Position>)[slot]
+    ? ({ QB: 'QB', RB: 'RB', FB: 'FB', X: 'WR', Z: 'WR', H: 'WR', H2: 'WR', H3: 'WR', Y: 'TE', Y2: 'TE', Y3: 'TE', LT: 'OT', RT: 'OT', LG: 'OG', RG: 'OG', C: 'C' } as Record<string, Position>)[slot]
     : (front.slots.find(s => s.slot === slot)!.role === 'DL' ? 'IDL' : ({ EDGE: 'EDGE', LB: 'LB', CB: 'CB', NB: 'CB', S: 'S' } as Record<string, Position>)[front.slots.find(s => s.slot === slot)!.role]);
   const gen = createRng((o.seed ?? 1) * 7717 + 13);
   const actors = [...off.map(a => ({ a, side: 'O' as Side })), ...def.map(a => ({ a, side: 'D' as Side }))].map(({ a, side }) => {
@@ -42,4 +42,14 @@ export function alignedWorld(playId: string, callId: string, o: { seed?: number;
   w.shared.front = front; w.shared.ranks = ranks; w.shared.offAlign = off; w.shared.defAlign = def;
   if (o.brains) for (const a of actors) { const b = o.brains(a, w); if (b) w.brains.set(a.id, b); }
   return w;
+}
+
+/** Test helper: the team cut down to the roster minimums, keeping the best players by overall at each position group. */
+export function trimToMinimums(team: Team): Player[] {
+  const out: Player[] = [];
+  for (const [g, min] of Object.entries(ROSTER_MINIMUMS)) {
+    const inGroup = team.players.filter(p => (g === 'RB+FB' ? p.position === 'RB' || p.position === 'FB' : p.position === g));
+    out.push(...inGroup.sort((a, b) => overall(b.ratings, b.position) - overall(a.ratings, a.position)).slice(0, min));
+  }
+  return out;
 }

@@ -1,23 +1,21 @@
+import { OL_SLOTS } from './formations.js';
 import type { DefenseCall, Front, Library } from './schema.js';
 
-const OL = [
-  { slot: 'LT', x: -0.9, y: -3.5 }, { slot: 'LG', x: -0.7, y: -1.75 }, { slot: 'C', x: -0.5, y: 0 },
-  { slot: 'RG', x: -0.7, y: 1.75 }, { slot: 'RT', x: -0.9, y: 3.5 },
-];
+const OL = OL_SLOTS;
 
 /** Plan B starter library. Original, generic football concepts; plan C grows this. */
 export const CORE_LIBRARY: Library = {
   formations: [
-    { id: 'gun-11-2x2', name: 'Shotgun Doubles', personnel: '11', under: false, slots: [...OL,
+    { id: 'gun-11-2x2', name: 'Shotgun Doubles', personnel: '11', under: false, family: 'spread', backfield: 'gun', slots: [...OL,
       { slot: 'QB', x: -5.2, y: 0 }, { slot: 'RB', x: -5.4, y: -1.9 }, { slot: 'X', x: -0.6, y: -19 }, { slot: 'H', x: -1.4, y: -9.5 },
       { slot: 'Y', x: -0.8, y: 5.3 }, { slot: 'Z', x: -1.4, y: 18.5 }] },
-    { id: 'gun-11-trips', name: 'Shotgun Trips Right', personnel: '11', under: false, slots: [...OL,
+    { id: 'gun-11-trips', name: 'Shotgun Trips Right', personnel: '11', under: false, family: 'trips', backfield: 'gun', slots: [...OL,
       { slot: 'QB', x: -5.2, y: 0 }, { slot: 'RB', x: -5.4, y: -1.9 }, { slot: 'X', x: -0.6, y: -19 }, { slot: 'Y', x: -0.8, y: 5.3 },
       { slot: 'H', x: -1.4, y: 9.5 }, { slot: 'Z', x: -1.4, y: 18.5 }] },
-    { id: 'sb-12', name: 'Singleback Two Tight Ends', personnel: '12', under: true, slots: [...OL,
+    { id: 'sb-12', name: 'Singleback Two Tight Ends', personnel: '12', under: true, family: 'twoTE', backfield: 'under', slots: [...OL,
       { slot: 'QB', x: -1.2, y: 0 }, { slot: 'RB', x: -6.3, y: 0 }, { slot: 'X', x: -0.6, y: -19 }, { slot: 'Y', x: -0.8, y: 5.3 },
       { slot: 'Y2', x: -1.6, y: 7.2 }, { slot: 'Z', x: -1.4, y: 18.5 }] },
-    { id: 'i-21', name: 'I Formation', personnel: '21', under: true, slots: [...OL,
+    { id: 'i-21', name: 'I Formation', personnel: '21', under: true, family: 'iForm', backfield: 'under', slots: [...OL,
       { slot: 'QB', x: -1.2, y: 0 }, { slot: 'FB', x: -4, y: 0 }, { slot: 'RB', x: -6.6, y: 0 }, { slot: 'X', x: -0.6, y: -19 },
       { slot: 'Y', x: -0.8, y: 5.3 }, { slot: 'Z', x: -1.4, y: 18.5 }] },
   ],
