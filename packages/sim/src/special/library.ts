@@ -9,9 +9,9 @@ const pu = (id: string, name: string, kick: KickSpec): SpecialPlay => ({ id, nam
 
 /** The standard special-teams library (spec §10.4: fixed standard units, about 25 plays). */
 export const ST_LIBRARY: SpecialPlay[] = [
-  ko('ko-deep-middle', 'Kickoff, deep middle', { kind: 'kickoff', aimX: 65, aimY: 0, style: 'deep' }),
-  ko('ko-deep-left', 'Kickoff, deep left', { kind: 'kickoff', aimX: 65, aimY: -12, style: 'directional' }),
-  ko('ko-deep-right', 'Kickoff, deep right', { kind: 'kickoff', aimX: 65, aimY: 12, style: 'directional' }),
+  ko('ko-deep-middle', 'Kickoff, deep middle', { kind: 'kickoff', aimX: 62, aimY: 0, style: 'deep' }),
+  ko('ko-deep-left', 'Kickoff, deep left', { kind: 'kickoff', aimX: 62, aimY: -12, style: 'directional' }),
+  ko('ko-deep-right', 'Kickoff, deep right', { kind: 'kickoff', aimX: 62, aimY: 12, style: 'directional' }),
   ko('ko-squib', 'Squib kick', { kind: 'squib', aimX: 35, aimY: 0 }),
   ko('ko-onside', 'Onside kick', { kind: 'onside', aimX: 12, aimY: 10 }),
   ko('ko-onside-surprise', 'Surprise onside kick', { kind: 'onside', aimX: 12, aimY: -10 }),

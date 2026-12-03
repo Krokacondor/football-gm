@@ -17,11 +17,13 @@ const RANGE_SD = 2.5, POST = 3.08;
 export function kickCheck(rng: Rng, kicker: Actor, spec: KickSpec, ctx: RatingCtx): KickFlight {
   switch (spec.kind) {
     case 'fieldGoal': return { distance: fgRange(kicker, ctx) + rng.normal(0, RANGE_SD), hang: 1.3 + spec.aimX * 0.012, lateral: rng.normal(0, fgSigma(kicker, spec.aimX, ctx)), height: 12 };
-    case 'onside': return { distance: 10 + rng.next() * 5, hang: 0.8, lateral: rng.normal(0, 2), height: 3 };
+    case 'onside': return { distance: 10 + rng.next() * 3, hang: 1.4, lateral: rng.normal(0, 2), height: 6 };   // a high hop so the cover team arrives with it
     case 'squib': return { distance: 30 + rng.next() * 10, hang: 1.5, lateral: rng.normal(0, 3), height: 2 };
     case 'kickoff': {
       const acc = effective(kicker, 'kickAccuracy', ctx);
-      return { distance: between(effective(kicker, 'kickPower', ctx), 55, 75) + rng.normal(0, 3), hang: between(effective(kicker, 'hangTime', ctx), 3.6, 4.4) + rng.normal(0, 0.15),
+      // Kickers aim at a spot (usually just short of the goal line); the leg caps how far it can go.
+      const max = between(effective(kicker, 'kickPower', ctx), 55, 75) + rng.normal(0, 3);
+      return { distance: Math.min(max, spec.aimX + rng.normal(0, 4)), hang: between(effective(kicker, 'hangTime', ctx), 3.6, 4.4) + rng.normal(0, 0.15),
         lateral: rng.normal(0, 3 + (100 - acc) * 0.05), height: 25 };
     }
     case 'punt': {

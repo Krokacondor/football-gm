@@ -27,7 +27,7 @@ test('fgChance matches the simulated kick within 4 points', () => {
     expect(Math.abs(good / 2000 - fgChance(kicker, yards, ctx))).toBeLessThan(0.04); }
 });
 test('punts and kickoffs follow the leg', () => {
-  const rng = createRng(5), ctx = { tags: [] }, avg = (pow: number, kind: 'punt' | 'kickoff') => { const k = actorWith({ puntPower: pow, kickPower: pow }, [], { pos: kind === 'punt' ? 'P' : 'K' }); let s = 0; for (let i = 0; i < 400; i++) s += kickCheck(rng, k, { kind, aimX: 45, aimY: 0 }, ctx).distance; return s / 400; };
+  const rng = createRng(5), ctx = { tags: [] }, avg = (pow: number, kind: 'punt' | 'kickoff') => { const k = actorWith({ puntPower: pow, kickPower: pow }, [], { pos: kind === 'punt' ? 'P' : 'K' }); let s = 0; for (let i = 0; i < 400; i++) s += kickCheck(rng, k, { kind, aimX: kind === 'kickoff' ? 95 : 45, aimY: 0 }, ctx).distance; return s / 400; };   // kickoffs aim past the leg's range here, so the leg decides
   expect(avg(85, 'punt')).toBeGreaterThan(avg(50, 'punt') + 6); expect(avg(85, 'kickoff')).toBeGreaterThan(avg(50, 'kickoff') + 8);
 });
 test('bad long snaps are rare for a good snapper and more common for a poor one', () => {

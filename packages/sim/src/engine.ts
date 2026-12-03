@@ -13,7 +13,7 @@ export interface Block extends BlockAssignment {
   pathIdx: number; engagedAt?: number; shedAt?: number; push: number; drive: number; done: boolean; help: boolean;
 }
 export interface BallFlight { t0: number; T: number; fromX: number; fromY: number; toX: number; toY: number; apex: number; target: string | null }
-export interface BallState { mode: 'snap' | 'held' | 'air' | 'pitch' | 'loose' | 'dead'; x: number; y: number; z: number; holder: Actor | null; flight?: BallFlight }
+export interface BallState { mode: 'snap' | 'held' | 'air' | 'pitch' | 'kick' | 'loose' | 'dead'; x: number; y: number; z: number; holder: Actor | null; flight?: BallFlight }
 export interface PastState { x: number; y: number; vx: number; vy: number }
 export interface World {
   t: number; rng: Rng; actors: Actor[]; byId: Map<string, Actor>; brains: Map<string, Brain>;

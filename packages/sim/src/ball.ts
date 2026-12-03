@@ -66,13 +66,13 @@ export function resolveCatch(w: World): void {
 }
 
 /** The ball comes out: it skids 3–6 yd in a seeded direction and is live until someone recovers it. */
-export function startLoose(w: World, from: Actor): void {
+export function startLoose(w: World, from: Actor, kind: 'fumble' | 'bounce' | 'muff' = 'fumble'): void {
   const a = w.rng.next() * Math.PI * 2, d = 3 + w.rng.next() * 3;
   w.carrier = null; w.ball.mode = 'loose'; w.ball.holder = null; w.ball.flight = undefined;
   w.shared.loose = { x0: from.x, y0: from.y, x1: from.x + Math.cos(a) * d, y1: from.y + Math.sin(a) * d, t0: w.t, fumbler: from.id };
   // Whoever was wrapping the carrier goes to the ground with him for a moment.
   for (const p of w.actors) { if (p.mem.wrapping === from.id) p.mem.grounded = w.t + 0.8; p.mem.wrapping = undefined; }
-  w.events.push({ t: w.t, kind: 'fumble', actor: from.id });
+  w.events.push({ t: w.t, kind, actor: from.id === 'ball' ? undefined : from.id });
 }
 
 /** Loose-ball movement and recovery: once it settles, the nearest two within 1 yd contest it (ball skills / security, distance, noise). */
@@ -83,7 +83,8 @@ export function looseBallSystem(w: World): void {
   w.ball.x = L.x0 + (L.x1 - L.x0) * u; w.ball.y = L.y0 + (L.y1 - L.y0) * u; w.ball.z = 0.2 + Math.abs(Math.sin(u * Math.PI * 3)) * 0.4 * (1 - u);
   if (w.t - L.t0 < 0.35) return;
   const forced = w.t - L.t0 > 2.5;
-  const cands = w.actors.filter(a => a.mem.wrap === undefined && (a.mem.grounded as number ?? 0) <= w.t && (a.id !== L.fumbler || w.t - L.t0 > 0.6)).map(a => ({ a, d: Math.hypot(a.x - w.ball.x, a.y - w.ball.y) }))
+  const may = w.shared.mayRecover as ((a: Actor) => boolean) | undefined;
+  const cands = w.actors.filter(a => a.mem.wrap === undefined && (a.mem.grounded as number ?? 0) <= w.t && (a.id !== L.fumbler || w.t - L.t0 > 0.6) && (!may || may(a))).map(a => ({ a, d: Math.hypot(a.x - w.ball.x, a.y - w.ball.y) }))
     .filter(x => forced || x.d < 1).sort((p, q) => p.d - q.d).slice(0, 2);
   if (!cands.length) return;
   const ctx = { tags: w.tags };
@@ -92,6 +93,8 @@ export function looseBallSystem(w: World): void {
   const r = win.a;
   w.log.add({ kind: 'recovery', actors: cands.map(x => x.a.id), inputs: { distance: Math.round(win.d * 10) / 10 }, ok: r.side === 'O', outcome: `recovered by ${r.slot}` });
   w.events.push({ t: w.t, kind: 'recovery', actor: r.id });
+  // On a kick, the kicking team (side O) recovering ends the play; the receiving team may return it.
+  if (w.shared.kickMode && r.side === 'O') { w.ball.mode = 'held'; w.ball.holder = r; w.carrier = null; endPlay(w, 'kickRecovered'); return; }
   if (r.side === 'D') { startReturn(w, r, 'fumble'); return; }
   w.ball.mode = 'held'; w.ball.holder = r; w.carrier = r; r.mem.since = w.t; r.mem.wrap = undefined; r.mem.sacked = undefined; r.mem.aim = undefined;
 }
