@@ -56,7 +56,7 @@ export function whistleSystem(w: World): void {
     d.vx = c.vx * k; d.vy = c.vy * k;
   }
   const c = w.carrier;
-  const goalX = (w.shared.goalX as number) ?? 1e9, ownGoal = goalX - 100;
+  const g = w.shared.goalX as number | undefined, goalX = g ?? Infinity, ownGoal = g === undefined ? -Infinity : g - 100;
   if (c) {
     const turnover = (w.shared.turnoverKind as 'interception' | 'fumble' | undefined) ?? 'fumble';
     if (c.mem.wrap !== undefined && w.t - (c.mem.wrap as number) > 0.42) { endPlay(w, c.side === 'D' ? turnover : c.mem.sacked ? 'sack' : 'tackle'); return; }
