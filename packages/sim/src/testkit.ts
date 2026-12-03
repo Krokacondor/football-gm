@@ -59,14 +59,14 @@ import { FRONTS } from './playbook/library/fronts.js';
 import type { Library, OffensePlay, RunConcept } from './playbook/schema.js';
 
 let league7: League | undefined;
-/** Test helper: one play from league seed 7, team 0 on offense against team 1. */
+/** Test helper: one play from league seed 7, team 0 on offense against team 1. `tweak` edits the offense, `tweakDefense` the defense. */
 export function runOn(lib: Library, playId: string, callId: string, seed: number,
-  o: { losX?: number; losY?: number; down?: 1 | 2 | 3 | 4; distance?: number; flip?: boolean; tweak?: (t: Team) => Team } = {}): PlayResult {
+  o: { losX?: number; losY?: number; down?: 1 | 2 | 3 | 4; distance?: number; flip?: boolean; tweak?: (t: Team) => Team; tweakDefense?: (t: Team) => Team } = {}): PlayResult {
   league7 ??= generateLeague(7, 16);
-  const tw = o.tweak ?? ((t: Team) => t);
+  const id = (t: Team) => t, tw = o.tweak ?? id, td = o.tweakDefense ?? id;
   const play = lib.offense.find(p => p.id === playId), call = lib.defense.find(d => d.id === callId);
   if (!play || !call) throw new Error(`runOn: unknown play ${playId} or call ${callId}`);
-  return simulatePlay({ offense: tw(league7.teams[0]), defense: tw(league7.teams[1]), play, call, flip: o.flip ?? false, losX: o.losX ?? 30, losY: o.losY ?? 0,
+  return simulatePlay({ offense: tw(league7.teams[0]), defense: td(league7.teams[1]), play, call, flip: o.flip ?? false, losX: o.losX ?? 30, losY: o.losY ?? 0,
     down: o.down ?? 1, distance: o.distance ?? 10, fatigue: new Map(), library: lib, seed });
 }
 /** Test helper: the library with one call moved to another front (all FRONTS made available). */
@@ -101,3 +101,24 @@ export const meshY = (r: PlayResult): number => { const f = frameAt(r, handoffT(
 export const qbY = (r: PlayResult): number => { const f = frameAt(r, handoffT(r)); return f.pos[2 * idx(r, 'O:QB') + 1]; };
 /** Mean depth of the five offensive linemen at time t. */
 export const olMeanX = (r: PlayResult, t: number): number => { const f = frameAt(r, t); return ['LT', 'LG', 'C', 'RG', 'RT'].reduce((s, o) => s + f.pos[2 * idx(r, `O:${o}`)], 0) / 5; };
+
+/** Mean depth of linebacker-role defenders at time t over 40 seeds vs Cover 3 (defense optionally tweaked). */
+export function meanLbX(lib: Library, playId: string, t: number, tweakDefense?: (t: Team) => Team): number {
+  const xs: number[] = [];
+  for (const s of range(40)) {
+    const r = runOn(lib, playId, 'c3-sky', s, { tweakDefense }), f = frameAt(r, t);
+    r.actors.forEach((a, k) => { if (a.side === 'D' && ['WLB', 'MLB', 'SLB', 'LILB', 'RILB'].includes(a.slot)) xs.push(f.pos[2 * k]); });
+  }
+  return xs.reduce((a, b) => a + b, 0) / xs.length;
+}
+/** Mean time of the first throw over 40 seeds vs Cover 3 (plays without a throw are skipped). */
+export function meanThrowT(lib: Library, playId: string): number {
+  const ts = range(40).map(s => runOn(lib, playId, 'c3-sky', s).events.find(e => e.kind === 'throw')?.t).filter((t): t is number => t !== undefined);
+  return ts.reduce((a, b) => a + b, 0) / ts.length;
+}
+/** True when a bootleg's throw left from 5+ yd outside the ball, on the side away from the fake. */
+export function bootSideOk(r: PlayResult): boolean {
+  const th = r.events.find(e => e.kind === 'throw'); if (!th) return false;
+  const f = frameAt(r, th.t), y = f.pos[2 * idx(r, 'O:QB') + 1], fake = Math.sign((r.actors.find(a => a.id === 'O:QB')!.mem.fakeSign as number) ?? 1);
+  return Math.abs(y) >= 5 && Math.sign(y) === -fake;
+}

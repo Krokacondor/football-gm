@@ -146,3 +146,17 @@ export const rbToMesh: Brain = (rb, w) => {
   if (c === 'draw' && w.t < 0.6) { go(rb, w, rb.x, rb.y + (qb.y - rb.y) * 0.1, { k: 0.3 }); return; }
   go(rb, w, qb.x + (under ? -0.2 : 0.3), qb.y + s * (under ? 0.7 : 0.9), { k: under ? 0.7 : 0.6, arrive: false });
 };
+
+/** The back on play-action: run the fake through the mesh for 1.2 s, then run his route or protect. */
+export const fakeBack: Brain = (rb, w) => {
+  const fs = (w.shared.fakeSign as number) ?? 1, qb = qbOf(w);
+  if (w.t < 1.2 && !w.carrier && w.ball.mode !== 'air') {
+    const meshed = rb.mem.meshed === 1 || Math.hypot(rb.x - qb.x, rb.y - qb.y) < 1.2;
+    if (meshed) rb.mem.meshed = 1;
+    if (meshed) go(rb, w, 0.5, w.losY + (w.shared.fakeAim as number), { arrive: false, k: 0.8 });
+    else go(rb, w, qb.x + 0.2, qb.y + fs * 0.8, { arrive: false, k: 0.8 });
+    return;
+  }
+  const next = (w.shared.fakeAfter as Brain | undefined);
+  next?.(rb, w);
+};

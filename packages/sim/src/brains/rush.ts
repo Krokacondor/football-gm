@@ -18,6 +18,8 @@ export const passRush: Brain = (self, w) => {
   if (w.t < (self.mem.getOff as number ?? 0.12)) return;
   if (w.carrier && (w.carrier !== qb || w.scramble)) { chase(self, w, w.carrier, 0.95); return; }
   if (w.ball.mode === 'air') { go(self, w, self.x + self.vx * 0.3, self.y + self.vy * 0.3, { k: 0.5 }); return; }
+  // An unblocked end who bit on a boot's run fake squeezes down the line first.
+  if (w.t < (self.mem.biteUntil as number ?? 0)) { go(self, w, 0.5, w.losY + ((w.shared.fakeAim as number) ?? 0) * 0.3, { k: 0.9, arrive: false }); return; }
   const b = w.blocks.find(x => x.target === self.slot && !x.done && x.kind === 'pass' && x.engagedAt !== undefined);
   const s = sideOf(self.y, w.losY), edge = Math.abs(self.y - w.losY) > 2.8;
   if (b) { go(self, w, qb.x - (edge ? 0.6 : 0), qb.y + (edge ? s * 1.6 : 0), { cap: b.push + (edge ? 1.25 : 0.25), arrive: false }); return; }

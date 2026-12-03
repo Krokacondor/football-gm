@@ -31,6 +31,8 @@ export interface OffensePlay {
   routes?: Partial<Record<string, { route: RouteName; depth?: number }>>;
   reads?: string[];
   protection?: 'slide' | 'man';
+  /** Play-action: the QB and back fake this run first; a boot rolls the QB away from the fake. */
+  playAction?: { fake: RunConcept; boot?: boolean };
   /** Screens: linemen release at `release` s to block in front of the target; the QB throws only to the target. */
   screen?: { target: string; kind: 'rb' | 'wr' | 'te'; release: number };
   dropSteps: 0 | 3 | 5;
@@ -112,3 +114,6 @@ export function validateLibrary(lib: Library): string[] {
   }
   return errs;
 }
+
+/** Where each run concept aims, for fakes (yards from the ball, + = formation strong side). */
+export const FAKE_AIM: Record<RunConcept, number> = { insideZone: 1, outsideZone: 6, power: 2.8, duo: 0.5, counter: 2.8, trap: 1.5, iso: 1.8, toss: 8, draw: 1, sneak: 0.3, qbDraw: 1, dive: 0.9 };
