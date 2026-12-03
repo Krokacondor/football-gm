@@ -1,12 +1,14 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createRng } from '@fgm/core';
 import { generateLeague } from '@fgm/people';
-import { callDefense, callOffense } from './calls.js';
+import { callCoreDefense, callCoreOffense } from './calls.js';
 import { CORE_LIBRARY } from './playbook/core.js';
+import { LIBRARY } from './playbook/library/index.js';
 import { simulatePlay } from './play.js';
 import { decodeFrame, encodePlay, framePositions } from './recording.js';
-import { simulateScrimmage, type ScrimmageOptions } from './scrimmage.js';
+import { simulateScrimmage, weekOnePlans, type ScrimmageOptions } from './scrimmage.js';
 
+vi.setConfig({ testTimeout: 120000 });
 const L = generateLeague(7, 16);
 const opts = (seed: number, drivesEach = 3): ScrimmageOptions => ({ league: L, homeId: L.teams[0].id, awayId: L.teams[1].id, seed, drivesEach });
 const rec = simulateScrimmage(opts(11, 4));
@@ -46,11 +48,25 @@ test('quantisation error is under 0.05 yd and coordinates are absolute', () => {
 });
 test('pass-happy coaches pass more and situations move the needle', () => {
   const r = createRng(1), coach = (passRate: number) => ({ ...L.coaches[0].preferences, passRate });
-  const rate = (pr: number, down: number, dist: number) => { let n = 0; for (let i = 0; i < 600; i++) if (callOffense(r, coach(pr), down, dist, CORE_LIBRARY).play.kind === 'pass') n++; return n / 600; };
+  const rate = (pr: number, down: number, dist: number) => { let n = 0; for (let i = 0; i < 600; i++) if (callCoreOffense(r, coach(pr), down, dist, CORE_LIBRARY).play.kind === 'pass') n++; return n / 600; };
   expect(rate(0.65, 1, 10)).toBeGreaterThan(rate(0.45, 1, 10) + 0.1);
   expect(rate(0.55, 3, 9)).toBeGreaterThan(rate(0.55, 1, 10) + 0.15);
   expect(rate(0.55, 3, 1)).toBeLessThan(rate(0.55, 1, 10) - 0.1);
   const blitzy = { ...L.coaches[0].preferences, blitz: 99 }, calm = { ...L.coaches[0].preferences, blitz: 1 };
-  const bl = (c: typeof blitzy) => { let n = 0; for (let i = 0; i < 600; i++) if (callDefense(r, c, 1, 10, CORE_LIBRARY).tags.includes('blitz')) n++; return n; };
+  const bl = (c: typeof blitzy) => { let n = 0; for (let i = 0; i < 600; i++) if (callCoreDefense(r, c, 1, 10, CORE_LIBRARY).tags.includes('blitz')) n++; return n; };
   expect(bl(blitzy)).toBeGreaterThan(bl(calm) + 60);
 });
+
+const P = { home: weekOnePlans(L, L.teams[0], L.teams[1], LIBRARY), away: weekOnePlans(L, L.teams[1], L.teams[0], LIBRARY) };
+const jaccard = (a: Set<string>, b: Set<string>) => [...a].filter(x => b.has(x)).length / new Set([...a, ...b]).size;
+test('scrimmage only calls game-plan plays', () => {
+  const rec = simulateScrimmage({ league: L, homeId: L.teams[0].id, awayId: L.teams[1].id, seed: 3, drivesEach: 4, plans: P });
+  for (const p of rec.plays.filter(p => p.kind !== 'abstractPunt')) { const side = p.offense, other = side === 'home' ? 'away' : 'home';
+    expect(P[side].offense.playIds).toContain(p.offenseCall.id); expect(P[other].defense.playIds).toContain(p.defenseCall.id); }
+});
+test('two coordinators call visibly different games', () => {
+  const rec = simulateScrimmage({ league: L, homeId: L.teams[0].id, awayId: L.teams[1].id, seed: 4, drivesEach: 10 });
+  const concepts = (side: string) => new Set(rec.plays.filter(p => p.offense === side && p.kind !== 'abstractPunt').map(p => p.offenseCall.id.split('/')[1]));
+  expect(jaccard(concepts('home'), concepts('away'))).toBeLessThanOrEqual(0.5);
+});
+test('same seed, same recording', () => { const a = simulateScrimmage(opts(5)), b = simulateScrimmage(opts(5)); expect(JSON.stringify(a)).toBe(JSON.stringify(b)); expect(a.engineVersion).toBe('c1'); });

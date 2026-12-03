@@ -1,12 +1,12 @@
-import { clamp } from '../checks.js';
+import { clamp, opposed } from '../checks.js';
 import { past, type Brain, type World } from '../engine.js';
 import type { Actor } from '../actors.js';
 import { effective } from '../ratings.js';
 import { assignCoverage, isDeep, LANDMARKS, type CoverAssignment } from '../rules/coverage.js';
-import type { Alignment } from '../playbook/align.js';
+import { ELIGIBLE, type Alignment } from '../playbook/align.js';
 import type { Front } from '../playbook/schema.js';
 import { chase, go, qbOf } from './common.js';
-import { drivenByBlock } from './rush.js';
+import { drivenByBlock, isDraw } from './rush.js';
 
 /** Assign coverage for the snap and give each defender a reaction time. */
 export function prepareCoverage(w: World): void {
@@ -19,8 +19,17 @@ export function prepareCoverage(w: World): void {
     // Seconds after the snap a defender recognises a run: linebackers fast, box safeties next, deep defenders last.
     const rr = effective(d, 'runRecognition', { tags: [...w.tags, 'runDefense'] });
     const box = d.x < 10.5, base = role === 'LB' || role === 'EDGE' ? 1.25 : box ? 1.7 : 2.2;
-    d.mem.runRead = clamp(base - 0.006 * rr + w.rng.normal(0, 0.15), 0.45, 2.6);
+    if (w.play?.playAction && (role === 'LB' || (role === 'S' && d.x <= 9)) && c?.kind !== 'rush') readFake(w, d);
+    d.mem.runRead = clamp(base - 0.006 * rr + w.rng.normal(0, 0.15), 0.45, 2.6) + (isDraw(w) ? 0.5 : 0);
   }
+}
+/** Second-level defenders read play-action once at the snap: recognition vs the fake's quality (QB and back awareness). */
+export function readFake(w: World, d: Actor): void {
+  const qb = qbOf(w), rb = w.byId.get('O:RB') ?? w.byId.get('O:FB') ?? qb, ctx = { tags: w.tags };
+  const quality = (effective(qb, 'awareness', ctx) + effective(rb, 'awareness', ctx)) / 2;
+  const m = opposed(w.rng, effective(d, 'playRecognition', ctx), quality, 10), bit = m < 0;
+  if (bit) d.mem.biteUntil = clamp(0.35 + 0.25 * (-m / 10), 0.35, 1.1);
+  w.log.add({ kind: 'read', actors: [d.id, qb.id], inputs: { margin: Math.round(m) }, margin: m, ok: !bit, outcome: bit ? `${d.slot} bites on the fake` : `${d.slot} reads the fake` });
 }
 const lagOf = (d: Actor, w: World) => (d.mem.react as number ?? 0.25) + ((d.mem.foolUntil as number ?? 0) > w.t ? (d.mem.foolBy as number ?? 0) : 0);
 
@@ -31,6 +40,9 @@ export function reactToBall(self: Actor, w: World, manDb: boolean): boolean {
   if (w.ball.mode === 'air' && f && w.t > f.t0 + (self.mem.react as number ?? 0.25)) {
     const L = Math.hypot(self.x - f.toX, self.y - f.toY);
     go(self, w, f.toX, f.toY, { arrive: L < 1, k: L < 14 ? 1 : 0.6 }); return true;
+  }
+  if (w.t < (self.mem.biteUntil as number ?? 0) && !w.carrier) {
+    go(self, w, 1.5, w.losY + ((w.shared.fakeAim as number) ?? 0), { k: 0.85, arrive: false }); return true;
   }
   const c = w.carrier, qb = qbOf(w);
   if (c && (c !== qb || w.scramble)) {
@@ -65,7 +77,7 @@ export const zoneCover: Brain = (self, w) => {
   const c = (w.shared.cover as Record<string, CoverAssignment>)[self.slot];
   if (!c || c.kind !== 'zone') { if (c?.kind === 'robber') robber(self, w); return; }
   const lm = LANDMARKS[c.landmark], cy = w.losY * 0.5 + lm.y;
-  const recv = w.actors.filter(a => a.side === 'O' && ['X', 'Z', 'H', 'H2', 'Y', 'Y2', 'RB', 'FB'].includes(a.slot));
+  const recv = w.actors.filter(a => a.side === 'O' && (ELIGIBLE as readonly string[]).includes(a.slot));
   if (isDeep(c.landmark)) {
     const threats = recv.filter(r => r.y - w.losY * 0.5 >= lm.lo! && r.y - w.losY * 0.5 <= lm.hi! && r.x > 5).sort((a, b) => b.x - a.x).slice(0, 2);
     let x = lm.x, y = cy;
@@ -90,4 +102,9 @@ export const robber: Brain = (self, w) => {
   const qb = qbOf(w);
   go(self, w, qb.x > -5 ? 5 : 8.5, clamp(qb.y * 0.6 + w.losY * 0.4, w.losY - 4, w.losY + 4), { k: 0.6 });
 };
-export const spy = robber;
+/** Mirror the quarterback's lateral position 5–7 yd off the ball; a scramble or a thrown ball takes over through reactToBall. */
+export const spy: Brain = (self, w) => {
+  if (reactToBall(self, w, false)) return;
+  const qb = qbOf(w);
+  go(self, w, clamp(6 + qb.x * 0.2, 5, 7), qb.y + qb.vy * 0.2, { k: 0.8 });
+};

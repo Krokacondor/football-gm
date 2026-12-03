@@ -2,16 +2,18 @@ import { expect, test } from 'vitest';
 import { createRng } from '@fgm/core';
 import { passBlockOutcome, runBlockOutcome } from './brains/blocking.js';
 import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
-import { CORE_LIBRARY, resolveFront } from './playbook/core.js';
+import { CORE_LIBRARY, frontOf } from './playbook/core.js';
 import { protectionRules, rushersFor } from './rules/protection.js';
 import { runBlockRules } from './rules/runblock.js';
-import { actorWith } from './testkit.js';
+import { actorWith, alignedWorld } from './testkit.js';
+import type { Alignment } from './playbook/align.js';
+import type { RunConcept } from './playbook/schema.js';
 
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 function setup(playId: string, callId: string, is34 = false, losY = 0) {
   const p = CORE_LIBRARY.offense.find(x => x.id === playId)!, d = CORE_LIBRARY.defense.find(x => x.id === callId)!;
   const f = CORE_LIBRARY.formations.find(x => x.id === p.formationId)!, off = alignOffense(f, losY), ranks = receiverRanks(off, losY);
-  const front = resolveFront(CORE_LIBRARY, d, is34), def = alignDefense(front, d, off, ranks, losY);
+  const front = frontOf(CORE_LIBRARY, d, is34), def = alignDefense(front, d, off, ranks, losY);
   return { p, d, off, def, front, ranks };
 }
 const OL = ['LT', 'LG', 'C', 'RG', 'RT'];
@@ -20,7 +22,7 @@ test('rushersFor honours the rush count and the fire-zone drop', () => {
   for (const is34 of [false, true]) for (const d of CORE_LIBRARY.defense) {
     const s = setup('dagger-trips', d.id, is34), r = rushersFor(d, s.front, s.def, 0);
     expect(r).toHaveLength(d.rush); expect(new Set(r).size).toBe(d.rush);
-    if (d.dropStrongEnd) expect(r.some(x => s.front.slots.find(f => f.slot === x)!.role === 'LB')).toBe(true);
+    if (d.drop === 'strongEnd') expect(r.some(x => s.front.slots.find(f => f.slot === x)!.role === 'LB')).toBe(true);
   }
 });
 test('slide protection blocks every rusher in a 4-man rush', () => {
@@ -75,3 +77,13 @@ test('run blocking: better blockers drive defenders further', () => {
   const r = createRng(5), b = (v: number) => actorWith({ runBlock: v, strength: v }, [], { pos: 'OG' }), d = (v: number) => actorWith({ blockShedding: v, strength: v }, [], { pos: 'IDL', side: 'D' });
   expect(mean(Array.from({ length: 2000 }, () => runBlockOutcome(r, b(85), d(60), []).drive))).toBeGreaterThan(mean(Array.from({ length: 2000 }, () => runBlockOutcome(r, b(60), d(85), []).drive)) + 0.8);
 });
+
+const rules = (c: RunConcept, aim: number) => { const w = alignedWorld('power-i', 'c3-sky'); return runBlockRules(c, aim, w.shared.offAlign as Alignment[], w.shared.defAlign as Alignment[]); };
+test('counter pulls or wraps two blockers to the play side', () => { const b = rules('counter', 2.8); expect(b.filter(x => x.kind === 'pull' || x.kind === 'lead').length).toBeGreaterThanOrEqual(2); expect(b.some(x => x.kind === 'pull' && (x.blocker === 'LG' || x.blocker === 'RG'))).toBe(true); });
+test('trap: one guard pulls to the first lineman past the center and nobody else blocks him', () => {
+  const b = rules('trap', 1.5), pull = b.filter(x => x.kind === 'pull'); expect(pull).toHaveLength(1); expect(['LG', 'RG']).toContain(pull[0].blocker);
+  expect(b.filter(x => x.target === pull[0].target)).toHaveLength(1);
+});
+test('iso: the fullback leads on a linebacker that no lineman takes', () => { const b = rules('iso', 1.8), fb = b.find(x => x.blocker === 'FB')!; expect(fb.kind).toBe('lead'); expect(b.filter(x => x.target === fb.target)).toHaveLength(1); });
+test('duo makes at least two double teams against a four-man line', () => { expect(rules('duo', 0.5).filter(x => x.kind === 'double').length).toBeGreaterThanOrEqual(4); expect(rules('duo', 0.5).every(x => Math.abs(x.dir?.[1] ?? 0) <= 0.3 || !OL.includes(x.blocker))).toBe(true); });
+test('sneak: every lineman fires straight ahead', () => { for (const x of rules('sneak', 0.3).filter(x => OL.includes(x.blocker))) { expect(x.dir![0]).toBeGreaterThanOrEqual(0.9); expect(Math.abs(x.dir![1])).toBeLessThanOrEqual(0.2); } });

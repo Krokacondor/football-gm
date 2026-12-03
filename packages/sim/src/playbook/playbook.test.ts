@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { alignDefense, alignOffense, receiverRanks, strongSide } from './align.js';
-import { CORE_LIBRARY, resolveFront } from './core.js';
-import { routePath } from './routes.js';
+import { CORE_LIBRARY, frontOf } from './core.js';
+import { routePath, type RouteName } from './routes.js';
 import { mirrorFormation, validateLibrary } from './schema.js';
 
 test('core library validates', () => { expect(validateLibrary(CORE_LIBRARY)).toEqual([]); });
@@ -59,10 +59,22 @@ test('receiver ranks and strong side', () => {
 test('every offense × defense × team-front pairing aligns 11 defenders legally', () => {
   for (const p of CORE_LIBRARY.offense) for (const d of CORE_LIBRARY.defense) for (const is34 of [false, true]) for (const losY of [-8, 0, 8]) {
     const f = CORE_LIBRARY.formations.find(x => x.id === p.formationId)!, off = alignOffense(f, losY), ranks = receiverRanks(off, losY);
-    const front = resolveFront(CORE_LIBRARY, d, is34), def = alignDefense(front, d, off, ranks, losY);
+    const front = frontOf(CORE_LIBRARY, d, is34), def = alignDefense(front, d, off, ranks, losY);
     expect(def).toHaveLength(11); expect(new Set(def.map(a => a.slot)).size).toBe(11);
     expect(def.every(a => a.x >= 0.6)).toBe(true);
     for (const a of [...off, ...def]) expect(Math.abs(a.y), `${p.id} ${d.id} ${a.slot}`).toBeLessThanOrEqual(26.2);
     for (let i = 0; i < def.length; i++) for (let j = i + 1; j < def.length; j++) expect(Math.hypot(def[i].x - def[j].x, def[i].y - def[j].y)).toBeGreaterThan(0.8);
   }
 });
+
+const rp = (r: RouteName, y = 15) => routePath(r, undefined, y);
+test('hitch comes back toward the line', () => { const w = rp('hitch'); expect(w.at(-1)!.x).toBeLessThan(Math.max(...w.map(q => q.x))); expect(Math.max(...w.map(q => q.x))).toBeLessThanOrEqual(7); });
+test('fade finishes deep near the sideline', () => { const e = rp('fade').at(-1)!; expect(e.x).toBeGreaterThanOrEqual(25); expect(e.y).toBeGreaterThanOrEqual(21); });
+test('swing and bubble start behind the line moving outside', () => { for (const r of ['swing', 'bubble'] as const) { const w = rp(r, 5); expect(w[0].x).toBeLessThan(0); expect(w.at(-1)!.y).toBeGreaterThan(w[0].y); } });
+test('tunnel comes back inside behind the line', () => { const w = rp('tunnel'); expect(w.at(-1)!.x).toBeLessThanOrEqual(0); expect(w.at(-1)!.y).toBeLessThan(15); });
+test('arrow ends in the flat within 6 yards', () => { const e = rp('arrow', 3).at(-1)!; expect(e.x).toBeLessThanOrEqual(6); expect(e.y).toBeGreaterThan(8); });
+test('post-corner breaks inside then outside; sluggo breaks inside then goes deep', () => {
+  const pc = rp('postCorner'); expect(pc[1].y).toBeLessThan(15); expect(pc.at(-1)!.y).toBeGreaterThan(pc[1].y);
+  const sl = rp('sluggo'); expect(sl[1].y).toBeLessThan(15); expect(sl.at(-1)!.x).toBeGreaterThanOrEqual(30);
+});
+test('stick and sit settle short of their depth + 1', () => { for (const r of ['stick', 'sit'] as const) expect(Math.max(...rp(r).map(q => q.x))).toBeLessThanOrEqual((r === 'stick' ? 5 : 8) + 1); });

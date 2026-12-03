@@ -5,7 +5,7 @@ import { CheckLog, type Check } from './checks.js';
 import { DT, MAX_PLAY_SECONDS } from './constants.js';
 import { stepWorld, type World } from './engine.js';
 import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
-import { resolveFront } from './playbook/core.js';
+import { frontOf } from './playbook/core.js';
 import { mirrorFormation, type DefenseCall, type Library, type OffensePlay } from './playbook/schema.js';
 import { effective } from './ratings.js';
 import { setupPlay } from './setup.js';
@@ -50,8 +50,8 @@ export function buildWorld(i: PlayInput): World {
   const formation = i.flip ? mirrorFormation(formation0) : formation0;
   const off = alignOffense(formation, i.losY), ranks = receiverRanks(off, i.losY);
   const is34 = 'NT' in i.defense.depth.defense;
-  const front = resolveFront(i.library, i.call, is34), def = alignDefense(front, i.call, off, ranks, i.losY);
-  const oLine = offenseLineup(i.offense, formation.personnel, i.fatigue), dLine = defenseLineup(i.defense, i.call.front, i.fatigue);
+  const front = frontOf(i.library, i.call, is34), def = alignDefense(front, i.call, off, ranks, i.losY);
+  const oLine = offenseLineup(i.offense, formation.personnel, i.fatigue), dLine = defenseLineup(i.defense, front, i.fatigue);
   const actors = [
     ...off.map(a => makeActor(oLine.get(a.slot)!, 'O', a.slot, a.x, a.y, i.fatigue.get(oLine.get(a.slot)!.id) ?? 0)),
     ...def.map(a => makeActor(dLine.get(a.slot)!, 'D', a.slot, a.x, a.y, i.fatigue.get(dLine.get(a.slot)!.id) ?? 0)),
@@ -77,7 +77,8 @@ function outcomeOf(w: World, i: PlayInput): PlayOutcome {
   const end = (w.dead ?? 'timeout') as PlayEnd, qb = w.byId.get('O:QB')!;
   const thrown = w.events.some(e => e.kind === 'throw'), threw = thrown || w.events.some(e => e.kind === 'throwaway');
   const c = w.carrier, stats: PlayOutcome['stats'] = {};
-  if (i.play.kind === 'run' && w.events.some(e => e.kind === 'handoff')) stats.rushAtt = w.byId.get('O:RB')!.playerId;
+  const got = w.events.find(e => e.kind === 'handoff' || e.kind === 'keep');
+  if (i.play.kind === 'run' && got?.actor) stats.rushAtt = w.byId.get(got.actor)!.playerId;
   if (w.scramble) stats.rushAtt = qb.playerId;
   if (thrown) stats.passAtt = qb.playerId;
   const target = w.shared.target ? w.byId.get(w.shared.target as string) : undefined;

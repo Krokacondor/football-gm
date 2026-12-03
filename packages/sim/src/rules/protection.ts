@@ -4,6 +4,8 @@ import type { DefenseCall, Front, OffensePlay } from '../playbook/schema.js';
 export interface BlockAssignment {
   blocker: string; kind: 'pass' | 'help' | 'run' | 'double' | 'pull' | 'lead' | 'stalk';
   target?: string; climbTo?: string; dir?: [number, number]; path?: [number, number][];
+  /** Draws: pass-set until this time, then run-block. */
+  setUntil?: number;
 }
 const OL = ['LT', 'LG', 'C', 'RG', 'RT'];
 
@@ -11,9 +13,11 @@ const OL = ['LT', 'LG', 'C', 'RG', 'RT'];
 export function rushersFor(call: DefenseCall, front: Front, def: Alignment[], losY: number): string[] {
   const at = (slot: string) => def.find(a => a.slot === slot)!;
   const role = (r: string) => front.slots.filter(s => s.role === r);
+  const has = (slot: string) => front.slots.some(s => s.slot === slot);
   let dl = role('DL').map(s => s.slot);
-  if (call.dropStrongEnd) {
-    const ends = role('DL').filter(s => s.side === 'strong').map(s => s.slot);
+  if (call.drop) {
+    const side = call.drop === 'strongEnd' ? 'strong' : 'weak';
+    const ends = role('DL').filter(s => s.side === side).map(s => s.slot);
     const drop = ends.sort((a, b) => Math.abs(at(b).y - losY) - Math.abs(at(a).y - losY))[0];
     dl = dl.filter(s => s !== drop);
   }
@@ -21,12 +25,15 @@ export function rushersFor(call: DefenseCall, front: Front, def: Alignment[], lo
   const out = [...dl];
   for (const e of edges) if (out.length < call.rush) out.push(e);
   const lbs = role('LB').map(s => s.slot).sort((a, b) => Math.abs(at(a).y - losY) - Math.abs(at(b).y - losY));
+  const strongCb = () => { const ss = has('SS') ? at('SS').y : losY + 1; return ss < losY ? 'CB1' : 'CB2'; };
   for (const token of call.blitzers) {
     if (out.length >= call.rush) break;
-    const pick = token === 'LB' ? lbs.find(s => !out.includes(s)) : token === 'NB' ? role('NB')[0]?.slot : 'SS';
+    const pick = token === 'LB' ? lbs.find(s => !out.includes(s)) : token === 'NB' ? role('NB')[0]?.slot : token === 'DB' ? role('DB')[0]?.slot
+      : token === 'CB' ? strongCb() : has(token) ? token : undefined;
     if (pick && !out.includes(pick)) out.push(pick);
   }
-  for (const s of [...lbs, ...edges]) { if (out.length >= call.rush) break; if (!out.includes(s)) out.push(s); }
+  const extra = [...lbs, ...edges, ...role('NB').map(s => s.slot), ...role('DB').map(s => s.slot), ...(has('SS') ? ['SS'] : [])];
+  for (const s of extra) { if (out.length >= call.rush) break; if (!out.includes(s)) out.push(s); }
   return out.slice(0, call.rush);
 }
 

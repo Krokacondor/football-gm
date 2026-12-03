@@ -1,13 +1,29 @@
 import { createRng } from '@fgm/core';
 import type { League, Team } from '@fgm/people';
-import { callDefense, callOffense } from './calls.js';
+import { callDefensePlan, callOffensePlan } from './books/call.js';
+import { buildGamePlan, type GamePlan } from './books/gameplan.js';
+import { generatePlaybook } from './books/playbook.js';
+import { scoutFromCoach } from './books/scout.js';
 import { ENGINE_VERSION } from './constants.js';
-import { CORE_LIBRARY } from './playbook/core.js';
+import { LIBRARY } from './playbook/library/index.js';
+import { situationOf } from './playbook/situations.js';
 import type { Library } from './playbook/schema.js';
 import { simulatePlay, type PlayOutcome, type PlayResult } from './play.js';
 import { encodePlay, HZ, type PlayRecord, type Recording, type TeamMeta } from './recording.js';
 
-export interface ScrimmageOptions { league: League; homeId: string; awayId: string; seed: number; drivesEach: number; gapSeconds?: number; library?: Library }
+export interface ScrimmageOptions {
+  league: League; homeId: string; awayId: string; seed: number; drivesEach: number; gapSeconds?: number; library?: Library;
+  /** Each side's week plans. Without them, each team's books and week-1 plans are built from its coordinators. Plans never change inside a scrimmage. */
+  plans?: Record<'home' | 'away', { offense: GamePlan; defense: GamePlan }>;
+}
+
+/** Week-1 game plans for a team against an opponent, from freshly generated books. */
+export function weekOnePlans(league: League, team: Team, opp: Team, lib: Library): { offense: GamePlan; defense: GamePlan } {
+  const coach = (t: Team, r: 'OC' | 'DC') => league.coaches.find(c => c.id === t.coachIds[r])!, sc = scoutFromCoach(coach(opp, 'OC'), coach(opp, 'DC'));
+  const mk = (side: 'offense' | 'defense') => { const c = coach(team, side === 'offense' ? 'OC' : 'DC');
+    return buildGamePlan({ book: generatePlaybook(c, side, lib), coach: c, team, opponent: sc, opponentId: opp.id, previous: null, usage: {}, week: 1, lib }); };
+  return { offense: mk('offense'), defense: mk('defense') };
+}
 
 const meta = (t: Team): TeamMeta => ({ id: t.id, city: t.city, nickname: t.nickname, abbreviation: t.abbreviation, colors: t.colors });
 const ordinal = (n: number) => ['1st', '2nd', '3rd', '4th'][n - 1] ?? `${n}th`;
@@ -38,10 +54,11 @@ function describe(r: PlayResult, names: ReadonlyMap<string, string>, playName: s
 export function turnoverSpot(out: Pick<PlayOutcome, 'end' | 'spotX'>): number { return out.spotX >= 100 ? 20 : 100 - out.spotX; }
 
 export function simulateScrimmage(o: ScrimmageOptions): Recording {
-  const lib = o.library ?? CORE_LIBRARY, gap = o.gapSeconds ?? 8, rng = createRng(o.seed);
+  const lib = o.library ?? LIBRARY, gap = o.gapSeconds ?? 8, rng = createRng(o.seed);
   const team = (id: string) => o.league.teams.find(t => t.id === id)!;
   const home = team(o.homeId), away = team(o.awayId);
-  const coach = (t: Team, role: 'OC' | 'DC') => o.league.coaches.find(c => c.id === t.coachIds[role])!.preferences;
+  const coach = (t: Team, role: 'OC' | 'DC') => o.league.coaches.find(c => c.id === t.coachIds[role])!;
+  const plans = o.plans ?? { home: weekOnePlans(o.league, home, away, lib), away: weekOnePlans(o.league, away, home, lib) };
   const names = new Map([...home.players, ...away.players].map(p => [p.id, `${p.firstName} ${p.lastName}`]));
   const fatigue = new Map<string, number>();
   const plays: PlayRecord[] = [];
@@ -68,7 +85,9 @@ export function simulateScrimmage(o: ScrimmageOptions): Recording {
     if (down === 4 && !(distance <= 2 && losX > 45)) { nextSpot = abstractPunt('fourth down'); ended = 'punt'; }
     else if (playsInDrive >= 20) { nextSpot = abstractPunt('drive limit'); ended = 'punt'; }
     else {
-      const oc = callOffense(rng, coach(offTeam, 'OC'), down, distance, lib, losY), dc = callDefense(rng, coach(defTeam, 'DC'), down, distance, lib);
+      const sit = situationOf({ down, distance, losX });
+      const oc = callOffensePlan(rng, coach(offTeam, 'OC'), plans[offense].offense, sit, lib, losY);
+      const dc = callDefensePlan(rng, coach(defTeam, 'DC'), plans[other(offense)].defense, sit, oc.play.personnel ?? '11', lib);
       const r = simulatePlay({ offense: offTeam, defense: defTeam, play: oc.play, call: dc, flip: oc.flip, losX, losY, down: down as 1 | 2 | 3 | 4, distance,
         fatigue, library: lib, seed: rng.int(1, 2 ** 31), tags: offense === 'away' ? ['road'] : [] });
       for (const [id, g] of Object.entries(r.fatigueGain)) fatigue.set(id, Math.min(1, (fatigue.get(id) ?? 0) + g));

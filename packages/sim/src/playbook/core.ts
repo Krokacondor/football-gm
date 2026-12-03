@@ -1,23 +1,22 @@
+import { OL_SLOTS } from './formations.js';
+import { FRONTS } from './library/fronts.js';
 import type { DefenseCall, Front, Library } from './schema.js';
 
-const OL = [
-  { slot: 'LT', x: -0.9, y: -3.5 }, { slot: 'LG', x: -0.7, y: -1.75 }, { slot: 'C', x: -0.5, y: 0 },
-  { slot: 'RG', x: -0.7, y: 1.75 }, { slot: 'RT', x: -0.9, y: 3.5 },
-];
+const OL = OL_SLOTS;
 
 /** Plan B starter library. Original, generic football concepts; plan C grows this. */
 export const CORE_LIBRARY: Library = {
   formations: [
-    { id: 'gun-11-2x2', name: 'Shotgun Doubles', personnel: '11', under: false, slots: [...OL,
+    { id: 'gun-11-2x2', name: 'Shotgun Doubles', personnel: '11', under: false, family: 'spread', backfield: 'gun', slots: [...OL,
       { slot: 'QB', x: -5.2, y: 0 }, { slot: 'RB', x: -5.4, y: -1.9 }, { slot: 'X', x: -0.6, y: -19 }, { slot: 'H', x: -1.4, y: -9.5 },
       { slot: 'Y', x: -0.8, y: 5.3 }, { slot: 'Z', x: -1.4, y: 18.5 }] },
-    { id: 'gun-11-trips', name: 'Shotgun Trips Right', personnel: '11', under: false, slots: [...OL,
+    { id: 'gun-11-trips', name: 'Shotgun Trips Right', personnel: '11', under: false, family: 'trips', backfield: 'gun', slots: [...OL,
       { slot: 'QB', x: -5.2, y: 0 }, { slot: 'RB', x: -5.4, y: -1.9 }, { slot: 'X', x: -0.6, y: -19 }, { slot: 'Y', x: -0.8, y: 5.3 },
       { slot: 'H', x: -1.4, y: 9.5 }, { slot: 'Z', x: -1.4, y: 18.5 }] },
-    { id: 'sb-12', name: 'Singleback Two Tight Ends', personnel: '12', under: true, slots: [...OL,
+    { id: 'sb-12', name: 'Singleback Two Tight Ends', personnel: '12', under: true, family: 'twoTE', backfield: 'under', slots: [...OL,
       { slot: 'QB', x: -1.2, y: 0 }, { slot: 'RB', x: -6.3, y: 0 }, { slot: 'X', x: -0.6, y: -19 }, { slot: 'Y', x: -0.8, y: 5.3 },
       { slot: 'Y2', x: -1.6, y: 7.2 }, { slot: 'Z', x: -1.4, y: 18.5 }] },
-    { id: 'i-21', name: 'I Formation', personnel: '21', under: true, slots: [...OL,
+    { id: 'i-21', name: 'I Formation', personnel: '21', under: true, family: 'iForm', backfield: 'under', slots: [...OL,
       { slot: 'QB', x: -1.2, y: 0 }, { slot: 'FB', x: -4, y: 0 }, { slot: 'RB', x: -6.6, y: 0 }, { slot: 'X', x: -0.6, y: -19 },
       { slot: 'Y', x: -0.8, y: 5.3 }, { slot: 'Z', x: -1.4, y: 18.5 }] },
   ],
@@ -41,48 +40,22 @@ export const CORE_LIBRARY: Library = {
       routes: { X: { route: 'curl', depth: 12 }, Z: { route: 'curl', depth: 12 }, Y: { route: 'flat' }, Y2: { route: 'seam' }, RB: { route: 'checkdown' } },
       reads: ['Z', 'Y', 'X', 'Y2', 'RB'] },
   ],
-  fronts: [
-    { id: '43-over', name: '4-3 Over', family: '4-3', slots: [
-      { slot: 'LE', role: 'DL', technique: 5, depth: 1, side: 'weak' }, { slot: 'DT2', role: 'DL', technique: 1, depth: 1, side: 'weak' },
-      { slot: 'DT1', role: 'DL', technique: 3, depth: 1, side: 'strong' }, { slot: 'RE', role: 'DL', technique: 7, depth: 1, side: 'strong' },
-      { slot: 'WLB', role: 'LB', technique: 3, depth: 4.6, side: 'weak' }, { slot: 'MLB', role: 'LB', technique: 0, depth: 4.8, side: 'middle' },
-      { slot: 'SLB', role: 'LB', technique: 9, depth: 3.8, side: 'strong' },
-      { slot: 'CB1', role: 'CB', technique: 0, depth: 0, side: 'left' }, { slot: 'CB2', role: 'CB', technique: 0, depth: 0, side: 'right' },
-      { slot: 'FS', role: 'S', technique: 0, depth: 0, side: 'weak' }, { slot: 'SS', role: 'S', technique: 0, depth: 0, side: 'strong' }] },
-    { id: '34-odd', name: '3-4 Odd', family: '3-4', slots: [
-      { slot: 'LE', role: 'DL', technique: 4, depth: 1, side: 'weak' }, { slot: 'NT', role: 'DL', technique: 0, depth: 1, side: 'middle' },
-      { slot: 'RE', role: 'DL', technique: 4, depth: 1, side: 'strong' },
-      { slot: 'LOLB', role: 'EDGE', technique: 9, depth: 1, side: 'weak' }, { slot: 'ROLB', role: 'EDGE', technique: 9, depth: 1, side: 'strong' },
-      { slot: 'LILB', role: 'LB', technique: 2, depth: 4.6, side: 'weak' }, { slot: 'RILB', role: 'LB', technique: 2, depth: 4.6, side: 'strong' },
-      { slot: 'CB1', role: 'CB', technique: 0, depth: 0, side: 'left' }, { slot: 'CB2', role: 'CB', technique: 0, depth: 0, side: 'right' },
-      { slot: 'FS', role: 'S', technique: 0, depth: 0, side: 'weak' }, { slot: 'SS', role: 'S', technique: 0, depth: 0, side: 'strong' }] },
-    { id: 'nickel-425', name: 'Nickel 4-2-5', family: 'nickel', slots: [
-      { slot: 'LE', role: 'DL', technique: 5, depth: 1, side: 'weak' }, { slot: 'DT2', role: 'DL', technique: 1, depth: 1, side: 'weak' },
-      { slot: 'DT1', role: 'DL', technique: 3, depth: 1, side: 'strong' }, { slot: 'RE', role: 'DL', technique: 5, depth: 1, side: 'strong' },
-      { slot: 'WLB', role: 'LB', technique: 2, depth: 4.8, side: 'weak' }, { slot: 'MLB', role: 'LB', technique: 2, depth: 4.8, side: 'strong' },
-      { slot: 'NB', role: 'NB', technique: 0, depth: 0, side: 'strong' },
-      { slot: 'CB1', role: 'CB', technique: 0, depth: 0, side: 'left' }, { slot: 'CB2', role: 'CB', technique: 0, depth: 0, side: 'right' },
-      { slot: 'FS', role: 'S', technique: 0, depth: 0, side: 'weak' }, { slot: 'SS', role: 'S', technique: 0, depth: 0, side: 'strong' }] },
-    { id: 'nickel-335', name: 'Nickel 3-3-5', family: 'nickel', slots: [
-      { slot: 'LE', role: 'DL', technique: 4, depth: 1, side: 'weak' }, { slot: 'NT', role: 'DL', technique: 0, depth: 1, side: 'middle' },
-      { slot: 'RE', role: 'DL', technique: 4, depth: 1, side: 'strong' },
-      { slot: 'LOLB', role: 'EDGE', technique: 9, depth: 1, side: 'weak' }, { slot: 'ROLB', role: 'EDGE', technique: 9, depth: 1, side: 'strong' },
-      { slot: 'LILB', role: 'LB', technique: 0, depth: 5, side: 'middle' }, { slot: 'NB', role: 'NB', technique: 0, depth: 0, side: 'strong' },
-      { slot: 'CB1', role: 'CB', technique: 0, depth: 0, side: 'left' }, { slot: 'CB2', role: 'CB', technique: 0, depth: 0, side: 'right' },
-      { slot: 'FS', role: 'S', technique: 0, depth: 0, side: 'weak' }, { slot: 'SS', role: 'S', technique: 0, depth: 0, side: 'strong' }] },
-  ],
+  fronts: ['43-over', '34-odd', 'nickel-425', 'nickel-335'].map(id => FRONTS.find(f => f.id === id)!),
   defense: [
-    { id: 'c1-man', name: 'Cover 1', front: 'nickel', shell: 'c1', rush: 4, blitzers: [], tags: ['man'] },
-    { id: 'c3-sky', name: 'Cover 3', front: 'base', shell: 'c3', rush: 4, blitzers: [], tags: ['zone'] },
-    { id: 'c2-zone', name: 'Cover 2', front: 'nickel', shell: 'c2', rush: 4, blitzers: [], tags: ['zone'] },
-    { id: 'c4-quarters', name: 'Quarters', front: 'base', shell: 'c4', rush: 4, blitzers: [], tags: ['zone'] },
-    { id: 'c0-blitz', name: 'Cover 0 Blitz', front: 'nickel', shell: 'c0', rush: 6, blitzers: ['LB', 'NB', 'LB'], tags: ['blitz', 'man'] },
-    { id: 'c3-fire', name: 'Fire Zone', front: 'base', shell: 'c3', rush: 5, blitzers: ['LB'], dropStrongEnd: true, tags: ['blitz', 'zone'] },
+    { id: 'c1-man', name: 'Cover 1', frontId: 'nickel-425', shell: 'c1', rush: 4, blitzers: [], family: 'coverage', tags: ['man'] },
+    { id: 'c3-sky', name: 'Cover 3', frontId: '43-over', shell: 'c3', rush: 4, blitzers: [], family: 'coverage', tags: ['zone'] },
+    { id: 'c2-zone', name: 'Cover 2', frontId: 'nickel-425', shell: 'c2', rush: 4, blitzers: [], family: 'coverage', tags: ['zone'] },
+    { id: 'c4-quarters', name: 'Quarters', frontId: '43-over', shell: 'c4', rush: 4, blitzers: [], family: 'coverage', tags: ['zone'] },
+    { id: 'c0-blitz', name: 'Cover 0 Blitz', frontId: 'nickel-425', shell: 'c0', rush: 6, blitzers: ['LB', 'NB', 'LB'], family: 'pressure', tags: ['blitz', 'man'] },
+    { id: 'c3-fire', name: 'Fire Zone', frontId: '43-over', shell: 'c3', rush: 5, blitzers: ['LB'], drop: 'strongEnd', family: 'pressure', tags: ['blitz', 'zone'] },
   ],
 };
 
-/** A call's front family resolved for a team: base uses the team's own front, nickel its nickel version. */
-export function resolveFront(lib: Library, call: DefenseCall, is34: boolean): Front {
-  const id = call.front === 'base' ? (is34 ? '34-odd' : '43-over') : (is34 ? 'nickel-335' : 'nickel-425');
-  return lib.fronts.find(f => f.id === id)!;
+const CORE_34: Record<string, string> = { '43-over': '34-odd', 'nickel-425': 'nickel-335' };
+/** The front a call is played from. Plan B parity: in CORE_LIBRARY only, a team with a 3-4 depth chart plays the 3-4 version. */
+export function frontOf(lib: Library, call: DefenseCall, is34 = false): Front {
+  const id = lib === CORE_LIBRARY && is34 ? CORE_34[call.frontId] ?? call.frontId : call.frontId;
+  const f = lib.fronts.find(x => x.id === id);
+  if (!f) throw new Error(`call ${call.id}: front ${id} not in library`);
+  return f;
 }

@@ -4,7 +4,7 @@ import { HALF_WIDTH } from '../constants.js';
 import { addBlock, blockOn, type Brain, type World } from '../engine.js';
 import { effective } from '../ratings.js';
 import { runBlockOutcome } from './blocking.js';
-import { chase, go, qbOf } from './common.js';
+import { ballThreat, chase, go, qbOf, runCarrierOf, slow } from './common.js';
 import { drivenByBlock } from './rush.js';
 
 /** Ball-carrier vision: sample headings, score progress against threats, turn at a rate set by vision and agility. */
@@ -74,7 +74,7 @@ export const convoy: Brain = (self, w) => {
 /** Linebackers on run plays: flow to their fit until the read, then attack the ball. */
 export const lbFit: Brain = (self, w) => {
   if (drivenByBlock(self, w)) return;
-  const c = w.carrier ?? w.byId.get('O:RB')!;
+  const c = ballThreat(w);
   const close = Math.hypot(c.x - self.x, c.y - self.y) < 3;
   if (w.t < (self.mem.runRead as number ?? 0.9) && !close) { go(self, w, 4.2, clamp(self.y + (c.y - self.y) * 0.5, w.losY - 6, w.losY + 6), { k: 0.6 }); return; }
   // Read: fill the gap downhill while the ball is behind the line, then pursue.
@@ -82,26 +82,81 @@ export const lbFit: Brain = (self, w) => {
   chase(self, w, c, 1);
 };
 
-/** Quarterback on run plays: reach the mesh, hand off, carry out the fake. */
+const concept = (w: World) => w.play!.run!.concept;
+/** Hand the ball to the runner and send him at the aim point. */
+function giveBall(w: World, qb: Actor, rb: Actor, kind: 'handoff' | 'keep', ok = true): void {
+  const s = (w.shared.runSign as number) ?? 1, aimAbs = w.losY + (w.shared.aimY as number);
+  w.ball.mode = 'held'; w.ball.flight = undefined; w.ball.holder = rb; w.carrier = rb; rb.mem.since = w.t - 0.1;
+  const c = concept(w);
+  rb.mem.aim = c === 'toss' ? [[-1.6, aimAbs]] : c === 'draw' || c === 'qbDraw' ? [[0.3, aimAbs]] : [[-2.4, aimAbs - s * 0.6], [0.3, aimAbs]];
+  rb.mem.head = Math.atan2(aimAbs - rb.y, 4);
+  w.events.push({ t: w.t, kind, actor: rb.id });
+  if (kind === 'handoff') w.log.add({ kind: 'mesh', actors: rb === qb ? [qb.id] : [qb.id, rb.id], inputs: {}, ok, outcome: ok ? 'clean handoff' : 'bobbled pitch, recovered' });
+}
+
+/** Quarterback on run plays: hand off (or pitch, or keep), then carry out the fake. */
 export const qbHandoff: Brain = (qb, w) => {
   if (w.ball.mode === 'snap') return;
-  const s = (w.shared.runSign as number) ?? 1, under = (w.shared.snapTime as number) < 0.3;
+  const s = (w.shared.runSign as number) ?? 1, under = (w.shared.snapTime as number) < 0.3, c = concept(w);
+  const rb = runCarrierOf(w)!;
+  qb.mem.sx ??= qb.x;
   if (w.carrier && w.carrier !== qb) { go(qb, w, -8, w.losY - s * 5, { k: 0.6 }); return; }
-  go(qb, w, under ? -3.2 : -5.3, w.losY - s * (under ? 0.5 : 0.1), { k: under ? 0.75 : 0.3 });
-  const rb = w.byId.get('O:RB')!;
-  if (w.t > 0.5 && w.ball.holder === qb && Math.hypot(rb.x - qb.x, rb.y - qb.y) < 1.15) {
-    w.ball.holder = rb; w.carrier = rb; rb.mem.since = w.t - 0.1;
-    const aimAbs = w.losY + (w.shared.aimY as number);
-    rb.mem.aim = [[-2.4, aimAbs - s * 0.6], [0.3, aimAbs]];
-    rb.mem.head = Math.atan2(aimAbs - rb.y, 4);
-    w.events.push({ t: w.t, kind: 'handoff', actor: rb.id });
-    w.log.add({ kind: 'mesh', actors: [qb.id, rb.id], inputs: {}, ok: true, outcome: 'clean handoff' });
+  if (w.ball.mode === 'pitch') { go(qb, w, qb.x - 0.5, qb.y - s * 0.5, { k: 0.4 }); return; }
+  if (w.ball.holder !== qb) return;
+  if (rb === qb) {
+    // Sneak: the QB is the runner from the snap. QB draw: drop, show pass, then keep.
+    if (c === 'sneak' || w.t >= 0.8) { giveBall(w, qb, qb, 'keep'); return; }
+    go(qb, w, (qb.mem.sx as number) - 1, w.losY, { k: 0.5 }); return;
   }
+  if (c === 'toss') {
+    // Pitch once the runner will catch it well outside the QB.
+    const T = 0.35, px = rb.x + rb.vx * T, py = rb.y + rb.vy * T;
+    if (Math.abs(py - qb.y) >= 3.6 || w.t > 1.2) {
+      w.ball.mode = 'pitch'; w.ball.holder = null;
+      w.ball.flight = { t0: w.t, T, fromX: qb.x, fromY: qb.y, toX: px, toY: py, apex: 0.2, target: rb.id };
+    }
+    return;
+  }
+  const draw = c === 'draw';
+  if (draw) go(qb, w, (qb.mem.sx as number) - 1, w.losY - s * 0.2, { k: 0.5 });
+  else go(qb, w, under ? -3.2 : -5.3, w.losY - s * (under ? 0.5 : 0.1), { k: under ? 0.75 : 0.3 });
+  const minT = draw ? 0.85 : c === 'dive' ? 0.3 : 0.5;
+  if (w.t > minT && Math.hypot(rb.x - qb.x, rb.y - qb.y) < 1.15) giveBall(w, qb, rb, 'handoff');
 };
 
-/** Running back before the handoff: path to the mesh point. */
+/** Ball system part for pitches: a short flight caught with a mesh check (base 0.985, scaled by ball security). A bobble costs time, not the ball. */
+export function pitchSystem(w: World): void {
+  const f = w.ball.flight;
+  if (w.ball.mode !== 'pitch' || !f) return;
+  const u = (w.t - f.t0) / f.T;
+  w.ball.x = f.fromX + (f.toX - f.fromX) * Math.min(1, u); w.ball.y = f.fromY + (f.toY - f.fromY) * Math.min(1, u); w.ball.z = 1.1 + Math.sin(Math.PI * clamp(u, 0, 1)) * f.apex;
+  if (u < 1) return;
+  const rb = w.byId.get(f.target!)!, qb = qbOf(w), reach = Math.hypot(rb.x - f.toX, rb.y - f.toY);
+  const p = clamp(0.985 * (0.9 + effective(rb, 'ballSecurity', { tags: w.tags }) / 500), 0, 0.998) * (reach < 1.6 ? 1 : 0.5);
+  const ok = w.rng.chance(p);
+  if (!ok) { slow(rb, w, 0.7, 0.3); }
+  giveBall(w, qb, rb, 'handoff', ok);
+}
+
+/** Runner before the handoff: path to the mesh point (draw: hold in protection first; toss: get width). */
 export const rbToMesh: Brain = (rb, w) => {
   if (w.t < 0.25) return;
-  const qb = qbOf(w), s = (w.shared.runSign as number) ?? 1, under = (w.shared.snapTime as number) < 0.3;
+  const qb = qbOf(w), s = (w.shared.runSign as number) ?? 1, under = (w.shared.snapTime as number) < 0.3, c = concept(w);
+  if (c === 'toss') { go(rb, w, Math.max(rb.x, -4.5), w.losY + s * 9, { arrive: false }); return; }
+  if (c === 'draw' && w.t < 0.6) { go(rb, w, rb.x, rb.y + (qb.y - rb.y) * 0.1, { k: 0.3 }); return; }
   go(rb, w, qb.x + (under ? -0.2 : 0.3), qb.y + s * (under ? 0.7 : 0.9), { k: under ? 0.7 : 0.6, arrive: false });
+};
+
+/** The back on play-action: run the fake through the mesh for 1.2 s, then run his route or protect. */
+export const fakeBack: Brain = (rb, w) => {
+  const fs = (w.shared.fakeSign as number) ?? 1, qb = qbOf(w);
+  if (w.t < 1.2 && !w.carrier && w.ball.mode !== 'air') {
+    const meshed = rb.mem.meshed === 1 || Math.hypot(rb.x - qb.x, rb.y - qb.y) < 1.2;
+    if (meshed) rb.mem.meshed = 1;
+    if (meshed) go(rb, w, 0.5, w.losY + (w.shared.fakeAim as number), { arrive: false, k: 0.8 });
+    else go(rb, w, qb.x + 0.2, qb.y + fs * 0.8, { arrive: false, k: 0.8 });
+    return;
+  }
+  const next = (w.shared.fakeAfter as Brain | undefined);
+  next?.(rb, w);
 };

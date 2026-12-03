@@ -1,11 +1,14 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createRng } from '@fgm/core';
 import { carrier } from './brains/carrier.js';
 import { chase } from './brains/common.js';
 import { attemptTackles, fumbleChance, tackleChance, whistleSystem } from './contact.js';
 import { miniWorld, runFor, stepWorld } from './engine.js';
 import { setupPlay } from './setup.js';
-import { actorWith, alignedWorld } from './testkit.js';
+import { actorWith, alignedWorld, carrierSlot, handoffT, median, meshY, olMeanX, qbY, range, RUNS, runOn, share } from './testkit.js';
+
+// Many-play tests: generous timeout so a loaded parallel run does not fail them.
+vi.setConfig({ testTimeout: 60000 });
 
 test('tackle chance rises with tackling, helpers and repeated hits; falls when engaged', () => {
   const c = actorWith({ elusiveness: 70, power: 70 }, [], { pos: 'RB' }), t = (v: number) => actorWith({ tackling: v }, [], { side: 'D', pos: 'LB' });
@@ -70,4 +73,16 @@ test('an engaged defender next to the ball carrier can shed the block', () => {
     }
   }
   expect(shed).toBeGreaterThan(30);
+});
+
+test('toss: the carrier gets the ball at least 3 yd outside the QB in 90%', () => { expect(share(30, s => { const r = runOn(RUNS, 'toss-i', 'c3-sky', s); return Math.abs(meshY(r) - qbY(r)) >= 3; })).toBeGreaterThanOrEqual(0.9); });
+test('draw: linemen set back first and the handoff comes at 0.8 s or later', () => { for (let s = 1; s <= 10; s++) { const r = runOn(RUNS, 'draw-gun', 'c3-sky', s); expect(olMeanX(r, 0.5)).toBeLessThanOrEqual(olMeanX(r, 0) + 0.1); expect(handoffT(r)).toBeGreaterThanOrEqual(0.8); expect(handoffT(r)).toBeLessThan(2); } });
+test('sneak: the QB carries and the median gain vs a base front is at least half a yard', () => { const g = range(30).map(s => runOn(RUNS, 'sneak-i', 'c3-sky', s, { down: 3, distance: 1 })); expect(g.every(r => carrierSlot(r) === 'QB')).toBe(true); expect(median(g.map(r => r.outcome.yards))).toBeGreaterThanOrEqual(0.5); });
+test('dive and qbDraw give the ball to FB and QB', () => { expect(carrierSlot(runOn(RUNS, 'dive-i', 'c3-sky', 1))).toBe('FB'); expect(carrierSlot(runOn(RUNS, 'qbdraw-gun', 'c3-sky', 1))).toBe('QB'); });
+test('every new run scheme hands off and ends with a whistle, and credits the carrier', () => {
+  for (const id of ['toss-i', 'draw-gun', 'sneak-i', 'dive-i', 'qbdraw-gun', 'duo-sb', 'counter-i', 'trap-i', 'iso-i']) for (let s = 1; s <= 4; s++) {
+    const r = runOn(RUNS, id, 'c3-sky', s);
+    expect(r.outcome.end, id).not.toBe('timeout'); expect(handoffT(r), id).toBeLessThan(2.5);
+    expect(r.outcome.stats.rushAtt, id).toBe(r.actors.find(a => a.slot === carrierSlot(r))!.playerId);
+  }
 });

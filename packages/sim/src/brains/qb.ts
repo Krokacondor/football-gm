@@ -72,9 +72,9 @@ function tryLane(w: World, qb: Actor, why: string): boolean {
   return ok;
 }
 
-function throwTo(w: World, qb: Actor, e: ThrowEval, hurried: number, ctx: RatingCtx): void {
+export function throwTo(w: World, qb: Actor, e: ThrowEval, hurried: number, ctx: RatingCtx): void {
   const target = w.byId.get(e.target)!, dist = Math.hypot(e.x - qb.x, e.y - qb.y);
-  const s = throwScatter(w.rng, qb, dist, hurried, ctx.tags), off = Math.hypot(s.dx, s.dy);
+  const s = throwScatter(w.rng, qb, dist, hurried, ctx.tags, qb.mem.boot === 1), off = Math.hypot(s.dx, s.dy);
   w.log.add({ kind: 'throw', actors: [qb.id, target.id], inputs: { distance: Math.round(dist), hurried: Math.round(hurried * 10) / 10 }, ok: off < 1.1,
     outcome: off < 0.5 ? 'on the money' : off < 1.1 ? 'catchable' : `off target by ${off.toFixed(1)} yd` });
   launch(w, qb, e.x + s.dx, e.y + s.dy, e.flight, target);
@@ -89,7 +89,15 @@ export const qbPass: Brain = (qb, w) => {
   const setX = gun ? -7.2 : play.dropSteps === 3 ? -4.6 : -7.2;
   const m = qb.mem;
   const quick = play.tags.includes('quick');
-  if (m.nextRead === undefined) { m.nextRead = quick ? 0.95 : gun ? 1.5 : play.dropSteps === 3 ? 1.0 : 1.55; m.readI = 0; m.felt = 0; m.lastLane = 0; m.waits = 0; }
+  const pa = play.playAction, fakeT = pa ? (gun ? 0.55 : 0.7) : 0, fs = (w.shared.fakeSign as number) ?? 1;
+  if (m.nextRead === undefined) { m.nextRead = (quick ? 0.95 : gun ? 1.5 : play.dropSteps === 3 ? 1.0 : 1.55) + fakeT; m.readI = 0; m.felt = 0; m.lastLane = 0; m.waits = 0; m.fakeSign = fs; }
+  // Play-action: ride the fake with the back, then set (or roll away from the fake on a boot; reads start once outside the box).
+  if (pa && w.t < fakeT) { go(qb, w, gun ? qb.x : -3.2, w.losY + fs * (gun ? 0.3 : 0.5), { k: 0.6 }); return; }
+  if (pa?.boot && !m.pendingTarget) {
+    m.boot = 1;
+    go(qb, w, -5.5, w.losY - fs * 9, { arrive: false, k: 1 });
+    if (Math.abs(qb.y - w.losY) < 5) { m.nextRead = Math.max(m.nextRead as number, w.t + 0.05); return; }
+  }
   // Pocket: settle at the set point, then slide away from heat.
   let px = 0, py = 0, heat = 9, hot: Actor | undefined;
   for (const d of w.actors) {
@@ -103,14 +111,14 @@ export const qbPass: Brain = (qb, w) => {
   let sx = setX, sy = w.losY, k = 0.55;
   if (w.t > 1.1 && (px !== 0 || py !== 0)) { sx = clamp(qb.x + px * 0.5 + (Math.abs(py) > 0.4 ? 0.7 : 0), -10, -3.6); sy = clamp(qb.y + py * 0.8, w.losY - 8, w.losY + 8); k = m.felt ? 0.75 : 0.4; }
   else if (w.t > 1.1) { sx = qb.x; sy = qb.y; }
-  go(qb, w, sx, sy, { k });
+  if (!pa?.boot) go(qb, w, sx, sy, { k });
   const ctx: RatingCtx = { tags: heat < 4 ? [...w.tags, 'underPressure'] : w.tags };
   // Winding up: the ball comes out after the release delay.
   if (m.pendingTarget) {
     if (w.t >= (m.releaseAt as number)) { const e = evaluateThrow(w, qb, w.byId.get(m.pendingTarget as string)!); m.pendingTarget = undefined; throwTo(w, qb, e, m.hurried as number, ctx); }
     return;
   }
-  if (hot && heat < 4 && !m[`felt_${hot.slot}`]) {
+  if (hot && heat < 4 && !m[`felt_${hot.slot}`] && !(pa?.boot && heat > 1.6)) {
     m[`felt_${hot.slot}`] = true;
     const p = clamp(0.35 + 0.006 * effective(qb, 'pocketPresence', ctx) - (hot.x < qb.x ? 0.25 : 0), 0.1, 0.97), ok = w.rng.chance(p);
     w.log.add({ kind: 'pressureFeel', actors: [qb.id, hot.id], inputs: { distance: Math.round(heat * 10) / 10 }, chance: p, ok, outcome: ok ? 'feels the rush coming' : 'does not see it' });
