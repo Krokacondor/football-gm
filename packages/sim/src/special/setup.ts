@@ -40,3 +40,19 @@ export function puntAlignment(losX: number, ret: SpecialPlay): { kicking: Spot[]
   ];
   return { kicking, receiving };
 }
+
+/** Field goal / extra point: LS over the ball, six linemen and two wings, the holder 7 deep, the kicker behind and to his left.
+ *  Block unit: seven on the line, two edge rushers (both on one side for a left/right edge block), two back. */
+export function fgAlignment(ret: SpecialPlay): { kicking: Spot[]; receiving: Spot[] } {
+  const H = RULES.fgHoldDepth;
+  const kicking: Spot[] = [
+    { slot: 'LS', x: -0.5, y: 0 }, ...[-1.4, 1.4, -2.8, 2.8, -4.2, 4.2].map((y, i) => ({ slot: `L${i + 1}`, x: -0.6, y })),
+    { slot: 'L7', x: -1.3, y: -5.6 }, { slot: 'L8', x: -1.3, y: 5.6 }, { slot: 'H', x: -H, y: 0 }, { slot: 'K', x: -H - 2.4, y: -1.8 },
+  ];
+  const edge = ret.scheme === 'left' ? [-7.6, -9.6] : ret.scheme === 'right' ? [7.6, 9.6] : [-7.6, 7.6];
+  const receiving: Spot[] = [
+    ...[-6, -4, -2, 0, 2, 4, 6].map((y, i) => ({ slot: `B${i + 1}`, x: 0.9, y })),
+    { slot: 'B8', x: 1.2, y: edge[0] }, { slot: 'B9', x: 1.2, y: edge[1] }, { slot: 'B10', x: 6, y: -3 }, { slot: 'B11', x: 6, y: 3 },
+  ];
+  return { kicking, receiving };
+}

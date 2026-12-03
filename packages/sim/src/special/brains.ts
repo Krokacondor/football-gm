@@ -75,12 +75,14 @@ export const punter: Brain = (self, w) => {
 
 const rushersOf = (w: World) => w.actors.filter(a => a.side === 'D' && a.mem.rush);
 const pp = (w: World) => w.actors.find(a => a.side === 'O' && a.slot === 'P')!;
+/** Where the ball is kicked from: the hold spot on a field goal, two yards in front of the punter on a punt. */
+const kickPoint = (w: World): { x: number; y: number } => (w.shared.kickPoint as { x: number; y: number } | undefined) ?? { x: pp(w).x + 2, y: pp(w).y };
 
 /** Punt protection: at the snap each rusher is picked up by the shield man nearest his gap, inside out; the personal protector takes
  *  whoever is left. A protector fits between his man and the punt point; each fit is a pass-block contest (won: the rusher is stood up;
  *  lost: he slips by). After the kick, cover. */
 export function assignProtection(w: World): void {
-  const shield = w.actors.filter(a => a.side === 'O' && (a.slot === 'LS' || a.slot.startsWith('W'))), free = new Set(shield);
+  const shield = w.actors.filter(a => a.side === 'O' && (a.slot === 'LS' || /^[WL]\d/.test(a.slot))), free = new Set(shield);
   const rushers = rushersOf(w).sort((a, b) => Math.abs(a.y - w.losY) - Math.abs(b.y - w.losY));
   for (const r of rushers) {
     const p = [...free].sort((a, b) => Math.abs(a.y - r.y) - Math.abs(b.y - r.y))[0] ?? w.actors.find(a => a.side === 'O' && a.slot === 'PP' && !a.mem.on);
@@ -94,8 +96,8 @@ export const protector: Brain = (self, w) => {
   const x0 = self.mem.x0 as number ?? (self.mem.x0 = self.x), lane = (self.mem.laneY as number) ?? self.y;
   const mine = self.mem.on ? w.byId.get(self.mem.on as string) : undefined;
   if (!mine) { go(self, w, x0 - (self.slot === 'PP' ? 0 : 1), lane, { arrive: true, k: 0.5 }); return; }
-  const P = pp(w), kx = P.x + 2, d = Math.hypot(kx - mine.x, P.y - mine.y) || 1;
-  go(self, w, mine.x + (kx - mine.x) / d * 0.8, mine.y + (P.y - mine.y) / d * 0.8, { arrive: true });
+  const K = kickPoint(w), d = Math.hypot(K.x - mine.x, K.y - mine.y) || 1;
+  go(self, w, mine.x + (K.x - mine.x) / d * 0.8, mine.y + (K.y - mine.y) / d * 0.8, { arrive: true });
   const dm = Math.hypot(self.x - mine.x, self.y - mine.y);
   // The fit happens at contact, or as the rusher goes by (a late hand on him, at a disadvantage).
   if (self.mem.fit === undefined && (dm < 1.4 || (mine.x < self.x && dm < 3))) {
@@ -146,3 +148,24 @@ export const puntRusher: Brain = (self, w) => {
   if (w.t < 0.5) { go(self, w, x0, lane, { arrive: true }); return; }
   go(self, w, x0 + 12, lane * 1.6, { k: 0.8 });
 };
+
+// ---- Field goals and extra points ----------------------------------------------------------------------------------------
+
+/** Holder: kneel at the spot and take the snap. */
+export const holder: Brain = (self, w) => { const K = kickPoint(w); go(self, w, K.x, K.y, { arrive: true, k: 0.5 }); };
+/** Field-goal kicker: time the approach to the hold. */
+export const fgKicker: Brain = (self, w) => {
+  const k = ks(w), K = kickPoint(w);
+  if (k.launched) { const c = w.carrier; if (c && c.side !== self.side) chase(self, w, c, 0.9); else go(self, w, self.x, self.y, { arrive: true }); return; }
+  if (w.t < k.kickT - 0.6) return;
+  go(self, w, K.x - 0.4, K.y - 0.4, { arrive: true, k: 0.6 });
+};
+/** Field-goal block: the line and edges rush the kick point; the two backs wait for a block or a short kick. */
+export const fgRusher: Brain = (self, w) => {
+  const k = ks(w);
+  if (!k.launched && self.mem.rush) { const K = kickPoint(w); go(self, w, K.x + 1.5, K.y + (self.y - K.y) * 0.2, { arrive: false }); return; }
+  if (w.ball.mode === 'loose') { go(self, w, w.ball.x, w.ball.y, { arrive: false }); return; }
+  go(self, w, self.x, self.y, { arrive: true });
+};
+/** Field-goal unit after the kick: hold still unless the ball comes loose. */
+export const fgLine: Brain = (self, w) => { if (!ks(w).launched) { protector(self, w); return; } if (w.ball.mode === 'loose') go(self, w, w.ball.x, w.ball.y, { arrive: false }); else go(self, w, self.x, self.y, { arrive: true }); };

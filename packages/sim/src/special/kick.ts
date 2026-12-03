@@ -38,6 +38,8 @@ export function kickCheck(rng: Rng, kicker: Actor, spec: KickSpec, ctx: RatingCt
 
 const phi = (z: number) => 0.5 * (1 + erf(z / Math.SQRT2));
 function erf(x: number): number { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; }
+/** Whether a field-goal flight is good from `yards`: over the bar and inside the uprights (the event fgChance prices). */
+export const fgGood = (f: KickFlight, yards: number): boolean => f.distance - yards - 0.5 >= 0 && Math.abs(f.lateral) < POST;
 /** Probability the same model makes a field goal of `yards` (kick distance, i.e. line of scrimmage + 17). */
 export function fgChance(kicker: Actor, yards: number, ctx: RatingCtx): number {
   const long = phi((fgRange(kicker, ctx) - yards - 0.5) / RANGE_SD), s = fgSigma(kicker, yards, ctx);

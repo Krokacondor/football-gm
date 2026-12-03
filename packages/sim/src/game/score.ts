@@ -1,4 +1,5 @@
 import type { PlayEnd } from '../play.js';
+import { situationOf } from '../playbook/situations.js';
 import { RULES } from './rules.js';
 import { nextPeriod, other, type GameState, type Side } from './state.js';
 
@@ -32,6 +33,9 @@ export function applyScrimmage(s: GameState, o: DownOutcome): { state: GameState
   if (s.down === 4) return { state: startPossession(s, def, 100 - spot), scored: 0, note: 'turnover on downs' };
   return { state: { ...s, spot, down: (s.down + 1) as 2 | 3 | 4, distance: s.distance - Math.round(o.gain) }, scored: 0, note: '' };
 }
+
+/** A two-point try is a scrimmage down from the 2: both sides call from their game plans as on fourth and 2 at the 2. */
+export const twoPointSituation = () => situationOf({ down: 4, distance: RULES.twoPointSpot, losX: 100 - RULES.twoPointSpot });
 
 /** Apply a try (extra point or two-point): then the scoring team kicks off. A defensive return scores 2 for the defense. */
 export function applyTry(s: GameState, o: { kind: 'kick' | 'twoPoint'; good: boolean; defensiveReturn?: boolean }): GameState {
