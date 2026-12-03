@@ -56,7 +56,7 @@ export function trimToMinimums(team: Team): Player[] {
 
 import { simulatePlay, type PlayResult } from './play.js';
 import { FRONTS } from './playbook/library/fronts.js';
-import type { Library } from './playbook/schema.js';
+import type { Library, OffensePlay, RunConcept } from './playbook/schema.js';
 
 let league7: League | undefined;
 /** Test helper: one play from league seed 7, team 0 on offense against team 1. */
@@ -76,3 +76,28 @@ export function withFront(lib: Library, callId: string, frontId: string): Librar
 }
 /** Test helper: the defensive slot names on the field in a play. */
 export const defSlots = (r: PlayResult): string[] => r.actors.filter(a => a.side === 'D').map(a => a.slot);
+
+/** Test library: the core plays plus one play per plan C run scheme. */
+const run = (id: string, formationId: string, concept: RunConcept, carrier: 'RB' | 'FB' | 'QB', aimY: number): OffensePlay =>
+  ({ id, name: id, formationId, kind: 'run', run: { concept, carrier, aimY }, dropSteps: 0, tags: [] });
+export const RUNS: Library = { ...CORE_LIBRARY, offense: [...CORE_LIBRARY.offense,
+  run('toss-i', 'i-21', 'toss', 'RB', 8), run('draw-gun', 'gun-11-2x2', 'draw', 'RB', 1), run('sneak-i', 'i-21', 'sneak', 'QB', 0.3),
+  run('dive-i', 'i-21', 'dive', 'FB', 0.9), run('qbdraw-gun', 'gun-11-2x2', 'qbDraw', 'QB', 1), run('duo-sb', 'sb-12', 'duo', 'RB', 0.5),
+  run('counter-i', 'i-21', 'counter', 'RB', 2.8), run('trap-i', 'i-21', 'trap', 'RB', 1.5), run('iso-i', 'i-21', 'iso', 'RB', 1.8)] };
+
+export const range = (n: number, from = 1): number[] => Array.from({ length: n }, (_, i) => i + from);
+export const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+/** Share of seeds 1..n for which f is true. */
+export const share = (n: number, f: (seed: number) => boolean): number => range(n).filter(f).length / n;
+const ballTo = (r: PlayResult) => r.events.find(e => e.kind === 'handoff' || e.kind === 'keep');
+const frameAt = (r: PlayResult, t: number) => r.frames.reduce((b, f) => (Math.abs(f.t - t) < Math.abs(b.t - t) ? f : b));
+const idx = (r: PlayResult, id: string) => r.actors.findIndex(a => a.id === id);
+/** Time the ball reached its carrier (handoff, pitch or QB keep); Infinity if never. */
+export const handoffT = (r: PlayResult): number => ballTo(r)?.t ?? Infinity;
+/** Slot of the run's ball carrier. */
+export const carrierSlot = (r: PlayResult): string | undefined => r.actors.find(a => a.id === ballTo(r)?.actor)?.slot;
+/** Lateral position of the carrier and of the QB when the ball reached the carrier. */
+export const meshY = (r: PlayResult): number => { const f = frameAt(r, handoffT(r)); return f.pos[2 * idx(r, ballTo(r)!.actor!) + 1]; };
+export const qbY = (r: PlayResult): number => { const f = frameAt(r, handoffT(r)); return f.pos[2 * idx(r, 'O:QB') + 1]; };
+/** Mean depth of the five offensive linemen at time t. */
+export const olMeanX = (r: PlayResult, t: number): number => { const f = frameAt(r, t); return ['LT', 'LG', 'C', 'RG', 'RT'].reduce((s, o) => s + f.pos[2 * idx(r, `O:${o}`)], 0) / 5; };

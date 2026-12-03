@@ -4,6 +4,8 @@ import type { DefenseCall, Front, OffensePlay } from '../playbook/schema.js';
 export interface BlockAssignment {
   blocker: string; kind: 'pass' | 'help' | 'run' | 'double' | 'pull' | 'lead' | 'stalk';
   target?: string; climbTo?: string; dir?: [number, number]; path?: [number, number][];
+  /** Draws: pass-set until this time, then run-block. */
+  setUntil?: number;
 }
 const OL = ['LT', 'LG', 'C', 'RG', 'RT'];
 

@@ -2,13 +2,13 @@ import { clamp } from '../checks.js';
 import { blockOn, type Brain, type World } from '../engine.js';
 import type { Actor } from '../actors.js';
 import { effective } from '../ratings.js';
-import { chase, go, qbOf, sideOf } from './common.js';
+import { ballThreat, chase, go, qbOf, sideOf } from './common.js';
 
 /** An engaged defender being moved by a run block, leaning toward the ball. Returns true when it handled movement. */
 export function drivenByBlock(self: Actor, w: World): boolean {
   const b = blockOn(w, self);
   if (!b || b.kind === 'pass') return false;
-  const c = w.carrier ?? w.byId.get('O:RB') ?? qbOf(w), L = Math.hypot(c.x - self.x, c.y - self.y) || 1, dir = b.dir ?? [1, 0];
+  const c = ballThreat(w), L = Math.hypot(c.x - self.x, c.y - self.y) || 1, dir = b.dir ?? [1, 0];
   go(self, w, self.x + dir[0] * b.drive + ((c.x - self.x) / L) * 0.2, self.y + dir[1] * b.drive + ((c.y - self.y) / L) * 0.45, { cap: Math.abs(b.drive) + 0.7, arrive: false });
   return true;
 }
@@ -31,7 +31,7 @@ export const passRush: Brain = (self, w) => {
 export const runFit: Brain = (self, w) => {
   if (drivenByBlock(self, w)) return;
   if (self.mem.readAt === undefined) self.mem.readAt = clamp(0.62 - effective(self, 'runRecognition', { tags: w.tags }) * 0.003 + w.rng.normal(0, 0.09), 0.2, 0.9) + 0.3;
-  const c = w.carrier ?? w.byId.get('O:RB');
+  const c = ballThreat(w);
   if (w.t < (self.mem.readAt as number) || !c) { go(self, w, -1.2, w.losY + (self.y - w.losY) * 0.95, { k: 0.8, arrive: false }); return; }
   chase(self, w, c, 0.95);
 };

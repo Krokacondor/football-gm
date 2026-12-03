@@ -12,3 +12,7 @@ export function chase(a: Actor, w: World, target: Actor, k = 1): void {
 }
 export const qbOf = (w: World): Actor => w.byId.get('O:QB')!;
 export const sideOf = (y: number, losY: number): 1 | -1 => (y - losY >= 0 ? 1 : -1);
+/** The run's designated ball carrier before the handoff (RB, FB or QB). */
+export const runCarrierOf = (w: World): Actor | undefined => w.byId.get(`O:${(w.shared.carrierSlot as string | undefined) ?? 'RB'}`);
+/** Who the defense keys on: the ball carrier, else the designated runner, else the QB. */
+export const ballThreat = (w: World): Actor => w.carrier ?? runCarrierOf(w) ?? qbOf(w);

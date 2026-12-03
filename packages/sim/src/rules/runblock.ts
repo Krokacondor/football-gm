@@ -1,4 +1,5 @@
 import type { Alignment } from '../playbook/align.js';
+import { clamp } from '../checks.js';
 import { slotRole, type RunConcept } from '../playbook/schema.js';
 import type { BlockAssignment } from './protection.js';
 
@@ -30,8 +31,64 @@ export function runBlockRules(concept: RunConcept, aimY: number, off: Alignment[
     const kickOut = dl.filter(d => !usedDl.has(d.slot) && s * (d.y - ball) > 0).sort((a, b) => s * (b.y - a.y))[0] ?? dl.sort((a, b) => s * (b.y - a.y))[0];
     const lead = off.find(a => a.slot === 'FB');
     if (lead && kickOut) { usedDl.add(kickOut.slot); out.push({ blocker: 'FB', kind: 'lead', target: kickOut.slot, dir: [0.4, s * 0.9] }); }
+  } else if (concept === 'counter') {
+    // Backside guard kicks out the first man outside the play-side tackle; the backside tackle (or a fullback) wraps up to a linebacker.
+    const gSlot = s > 0 ? 'LG' : 'RG', tSlot = s > 0 ? 'LT' : 'RT', g = at(gSlot), pst = at(s > 0 ? 'RT' : 'LT');
+    const fb = off.find(a => a.slot === 'FB'), wrapper = fb ?? at(tSlot);
+    for (const l of line) {
+      if (l.slot === gSlot || (!fb && l.slot === tSlot)) continue;
+      const down = dl.filter(d => !usedDl.has(d.slot) && s * (d.y - l.y) <= 0.9 && s * (d.y - l.y) > -2.6).sort((a, b) => Math.abs(a.y - l.y) - Math.abs(b.y - l.y))[0];
+      if (down) { usedDl.add(down.slot); out.push({ blocker: l.slot, kind: 'run', target: down.slot, dir: [0.75, -s * 0.65] }); }
+      else { const lb = nearestLb(l.y, usedLb); if (lb) usedLb.add(lb.slot); out.push({ blocker: l.slot, kind: 'run', target: lb?.slot, dir: [0.85, -s * 0.5] }); }
+    }
+    const kick = [...dl, ...lbs].filter(d => !usedDl.has(d.slot) && !usedLb.has(d.slot) && s * (d.y - pst.y) > 0).sort((a, b) => s * (a.y - b.y))[0];
+    if (kick) (dl.includes(kick) ? usedDl : usedLb).add(kick.slot);
+    out.push({ blocker: gSlot, kind: 'pull', target: kick?.slot, dir: [0.4, s * 0.9], path: [[-2.0, g.y + s * 0.3], [-1.6, pst.y + s * 0.6]] });
+    const lb = nearestLb(aimAbs, usedLb); if (lb) usedLb.add(lb.slot);
+    out.push(fb ? { blocker: 'FB', kind: 'lead', target: lb?.slot, dir: [0.9, s * 0.3] }
+      : { blocker: tSlot, kind: 'pull', target: lb?.slot, dir: [0.9, s * 0.35], path: [[-2.2, wrapper.y + s * 0.3], [-1.8, aimAbs - s * 0.2]] });
+  } else if (concept === 'trap') {
+    const gSlot = s > 0 ? 'LG' : 'RG', g = at(gSlot);
+    const trapped = dl.filter(d => s * (d.y - ball) > 0.3).sort((a, b) => s * (a.y - b.y))[0];
+    if (trapped) usedDl.add(trapped.slot);
+    for (const l of line) {
+      if (l.slot === gSlot) continue;
+      const down = dl.filter(d => !usedDl.has(d.slot) && s * (d.y - l.y) <= 0.9 && s * (d.y - l.y) > -2.6).sort((a, b) => Math.abs(a.y - l.y) - Math.abs(b.y - l.y))[0];
+      if (down) { usedDl.add(down.slot); out.push({ blocker: l.slot, kind: 'run', target: down.slot, dir: [0.75, -s * 0.6] }); }
+      else { const lb = nearestLb(l.y, usedLb); if (lb) usedLb.add(lb.slot); out.push({ blocker: l.slot, kind: 'run', target: lb?.slot, dir: [0.9, -s * 0.3] }); }
+    }
+    out.push({ blocker: gSlot, kind: 'pull', target: trapped?.slot, dir: [0.5, s * 0.85], path: [[-1.6, ball], [-0.9, (trapped?.y ?? aimAbs) - s * 0.9]] });
+  } else if (concept === 'iso' || concept === 'dive' || concept === 'sneak') {
+    // Man blocking on the down linemen; the iso linebacker is the fullback's; a sneak wedges straight ahead.
+    const fb = off.find(a => a.slot === 'FB'), isoLb = concept === 'iso' && fb ? nearestLb(aimAbs, usedLb) : undefined;
+    if (isoLb) usedLb.add(isoLb.slot);
+    for (const l of line) {
+      const d = dl.filter(x => !usedDl.has(x.slot) && Math.abs(x.y - l.y) < 1.6).sort((a, b) => Math.abs(a.y - l.y) - Math.abs(b.y - l.y))[0];
+      const dir: [number, number] = concept === 'sneak' ? [1, clamp((ball - l.y) * 0.05, -0.15, 0.15)] : [0.9, Math.sign(l.y - aimAbs) * 0.3];
+      if (d) { usedDl.add(d.slot); out.push({ blocker: l.slot, kind: 'run', target: d.slot, dir }); continue; }
+      if (concept === 'sneak') { out.push({ blocker: l.slot, kind: 'run', target: undefined, dir }); continue; }
+      const lb = nearestLb(l.y, usedLb); if (lb) usedLb.add(lb.slot); out.push({ blocker: l.slot, kind: 'run', target: lb?.slot, dir });
+    }
+    if (isoLb) out.push({ blocker: 'FB', kind: 'lead', target: isoLb.slot, dir: [0.9, s * 0.2] });
+  } else if (concept === 'duo') {
+    // Downhill double teams on the down linemen inside the tackles, climbing to the linebackers; no lateral step.
+    const free = new Set(line.map(l => l.slot));
+    const inside = dl.filter(d => Math.abs(d.y - ball) < 4.2).sort((a, b) => Math.abs(a.y - aimAbs) - Math.abs(b.y - aimAbs));
+    for (const d of inside) {
+      const pair = line.filter(l => free.has(l.slot)).sort((a, b) => Math.abs(a.y - d.y) - Math.abs(b.y - d.y)).slice(0, 2);
+      if (pair.length < 2 || Math.abs(pair[1].y - d.y) > 2.8) continue;
+      usedDl.add(d.slot); const lb = nearestLb(d.y, usedLb); if (lb) usedLb.add(lb.slot);
+      for (const l of pair) { free.delete(l.slot); out.push({ blocker: l.slot, kind: 'double', target: d.slot, climbTo: lb?.slot, dir: [0.95, Math.sign(d.y - l.y) * 0.25] }); }
+    }
+    for (const l of line.filter(x => free.has(x.slot))) {
+      const d = dl.filter(x => !usedDl.has(x.slot)).sort((a, b) => Math.abs(a.y - l.y) - Math.abs(b.y - l.y))[0];
+      if (d && Math.abs(d.y - l.y) < 2.6) { usedDl.add(d.slot); out.push({ blocker: l.slot, kind: 'run', target: d.slot, dir: [0.95, 0] }); continue; }
+      const lb = nearestLb(l.y, usedLb); if (lb) usedLb.add(lb.slot); out.push({ blocker: l.slot, kind: 'run', target: lb?.slot, dir: [0.95, 0] });
+    }
+    const fb = off.find(a => a.slot === 'FB');
+    if (fb) { const lb = nearestLb(aimAbs, usedLb); if (lb) usedLb.add(lb.slot); out.push({ blocker: 'FB', kind: 'lead', target: lb?.slot, dir: [0.9, s * 0.2] }); }
   } else {
-    const lateral = concept === 'outsideZone' ? 0.85 : 0.6;
+    const lateral = concept === 'outsideZone' || concept === 'toss' ? 0.85 : 0.6;
     for (let i = 0; i < line.length; i++) {
       const l = line[i];
       const covered = dl.filter(d => !usedDl.has(d.slot) && s * (d.y - l.y) >= -0.6 && s * (d.y - l.y) < 1.8).sort((a, b) => Math.abs(a.y - l.y) - Math.abs(b.y - l.y))[0];
@@ -44,6 +101,7 @@ export function runBlockRules(concept: RunConcept, aimY: number, off: Alignment[
     const fb = off.find(a => a.slot === 'FB');
     if (fb) { const lb = nearestLb(aimAbs, usedLb); if (lb) usedLb.add(lb.slot); out.push({ blocker: 'FB', kind: 'lead', target: lb?.slot, dir: [0.9, s * 0.3] }); }
   }
+  if (concept === 'draw' || concept === 'qbDraw') for (const b of out) if (OL.includes(b.blocker)) b.setUntil = 0.6;
   // Tight ends: block the nearest unblocked man on their side; receivers stalk the nearest defensive back.
   for (const te of off.filter(a => slotRole(a.slot) === 'TE')) {
     const t = [...dl, ...lbs].filter(d => !usedDl.has(d.slot) && !usedLb.has(d.slot)).sort((a, b) => Math.hypot(a.x - te.x, a.y - te.y) - Math.hypot(b.x - te.x, b.y - te.y))[0];

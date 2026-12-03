@@ -23,11 +23,11 @@ export interface Formation {
   family: FormationFamily; backfield: 'under' | 'gun' | 'pistol';
   slots: { slot: string; x: number; y: number }[];
 }
-export type RunConcept = 'insideZone' | 'outsideZone' | 'power';
+export type RunConcept = 'insideZone' | 'outsideZone' | 'power' | 'duo' | 'counter' | 'trap' | 'iso' | 'toss' | 'draw' | 'sneak' | 'qbDraw' | 'dive';
 export interface OffensePlay {
   id: string; name: string; formationId: string; kind: 'run' | 'pass';
   /** aimY: target gap at the LOS, relative to the ball, + = formation strong side. */
-  run?: { concept: RunConcept; carrier: 'RB'; aimY: number };
+  run?: { concept: RunConcept; carrier: 'RB' | 'FB' | 'QB'; aimY: number };
   routes?: Partial<Record<string, { route: RouteName; depth?: number }>>;
   reads?: string[];
   protection?: 'slide' | 'man';

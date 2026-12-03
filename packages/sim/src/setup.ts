@@ -1,6 +1,6 @@
 import { ballSystem } from './ball.js';
 import { passBlock, runBlock } from './brains/blocking.js';
-import { carrier, lbFit, qbHandoff, rbToMesh } from './brains/carrier.js';
+import { carrier, lbFit, pitchSystem, qbHandoff, rbToMesh } from './brains/carrier.js';
 import { attemptTackles, whistleSystem } from './contact.js';
 import { runBlockRules } from './rules/runblock.js';
 import { manCover, prepareCoverage, robber, spy, zoneCover } from './brains/coverage.js';
@@ -46,10 +46,12 @@ export function setupPlay(w: World): void {
     prepareRoutes(w);
   } else {
     const sign = (w.shared.flip ? -1 : 1) as 1 | -1, aimY = play.run!.aimY * sign;
-    w.shared.runSign = Math.sign(aimY) || 1; w.shared.aimY = aimY;
-    const blocks = runBlockRules(play.run!.concept, aimY, w.shared.offAlign as Alignment[], w.shared.defAlign as Alignment[]);
+    const runner = play.run!.carrier;
+    w.shared.runSign = Math.sign(aimY) || 1; w.shared.aimY = aimY; w.shared.carrierSlot = runner;
+    const blocks = runBlockRules(play.run!.concept, aimY, w.shared.offAlign as Alignment[], w.shared.defAlign as Alignment[]).filter(b => b.blocker !== runner);
     for (const b of blocks) addBlock(w, b);
-    for (const o of w.actors.filter(a => a.side === 'O')) w.brains.set(o.id, o.slot === 'QB' ? qbHandoff : o.slot === 'RB' ? rbToMesh : runBlock);
+    for (const o of w.actors.filter(a => a.side === 'O')) w.brains.set(o.id, o.slot === 'QB' ? qbHandoff : o.slot === runner ? rbToMesh : runBlock);
+    w.systems.push(pitchSystem);
   }
   w.systems.push(ballSystem, attemptTackles, whistleSystem);
 }

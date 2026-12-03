@@ -77,7 +77,8 @@ function outcomeOf(w: World, i: PlayInput): PlayOutcome {
   const end = (w.dead ?? 'timeout') as PlayEnd, qb = w.byId.get('O:QB')!;
   const thrown = w.events.some(e => e.kind === 'throw'), threw = thrown || w.events.some(e => e.kind === 'throwaway');
   const c = w.carrier, stats: PlayOutcome['stats'] = {};
-  if (i.play.kind === 'run' && w.events.some(e => e.kind === 'handoff')) stats.rushAtt = w.byId.get('O:RB')!.playerId;
+  const got = w.events.find(e => e.kind === 'handoff' || e.kind === 'keep');
+  if (i.play.kind === 'run' && got?.actor) stats.rushAtt = w.byId.get(got.actor)!.playerId;
   if (w.scramble) stats.rushAtt = qb.playerId;
   if (thrown) stats.passAtt = qb.playerId;
   const target = w.shared.target ? w.byId.get(w.shared.target as string) : undefined;

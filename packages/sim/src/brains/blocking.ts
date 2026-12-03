@@ -57,6 +57,7 @@ export const runBlock: Brain = (self, w) => {
   const b = myBlock(w, self);
   if (!b) { if (w.carrier) convoy(self, w); else go(self, w, self.x + 1.5, self.y, { k: 0.5 }); return; }
   const d = targetOf(w, b.target);
+  if (b.setUntil !== undefined && w.t < b.setUntil) { self.mem.hx ??= self.x - 1.3; go(self, w, self.mem.hx as number, self.y, { k: 0.5 }); return; }
   if (b.kind === 'pull' && b.path && b.pathIdx < b.path.length && b.engagedAt === undefined) {
     const [px, py] = b.path[b.pathIdx]; go(self, w, px, py, { arrive: false });
     if (Math.hypot(self.x - px, self.y - py) < 1.1) b.pathIdx++;
