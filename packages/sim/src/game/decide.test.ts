@@ -1,0 +1,44 @@
+import { expect, test } from 'vitest';
+import { createRng } from '@fgm/core';
+import { generateLeague, type Coach } from '@fgm/people';
+import { makeActor } from '../actors.js';
+import { fourthDown } from './decide.js';
+import { newGame, type GameState } from './state.js';
+import { winProbability } from './wp.js';
+
+const L = generateLeague(7, 16), T = L.teams[0];
+const HCS = L.coaches.filter(c => c.role === 'HC');
+const actorOf = (pos: 'K' | 'P') => { const p = T.players.find(p => p.position === pos)!; return makeActor(p, 'O', pos, 0, 0, 0); };
+const kicker = actorOf('K'), punter = actorOf('P');
+/** A home-possession fourth down; margin is home minus away. */
+const at = (o: { q: 1 | 2 | 3 | 4; clock: number; spot: number; distance: number; margin?: number }): GameState =>
+  ({ ...newGame({ openingKick: 'away' }), quarter: o.q, clock: o.clock, phase: 'scrimmage', possession: 'home', spot: o.spot, down: 4, distance: o.distance, score: { home: 20 + (o.margin ?? 0), away: 20 } });
+const gs = (o: { q: 1 | 2 | 3 | 4; clock: number; margin: number }): GameState =>
+  ({ ...newGame({ openingKick: 'away' }), quarter: o.q, clock: o.clock, phase: 'scrimmage', possession: 'home', spot: 25, down: 1, distance: 10, score: { home: 20 + o.margin, away: 20 } });
+type Override = { aggression?: number; gameManagement?: number; temperament?: number };
+const tweak = (c: Coach, o: Override): Coach => ({ ...c,
+  preferences: { ...c.preferences, ...(o.aggression !== undefined ? { aggression: o.aggression } : {}) },
+  ratings: { ...c.ratings, ...(o.gameManagement !== undefined ? { gameManagement: o.gameManagement } : {}) },
+  personality: { ...c.personality, ...(o.temperament !== undefined ? { temperament: o.temperament } : {}) } });
+const rateFor = (s: GameState, choice: string, o: Override = {}) =>
+  Array.from({ length: 200 }, (_, i) => fourthDown({ s, hc: tweak(HCS[i % HCS.length], o), kicker, punter, offenseRating: 70, rng: createRng(i + 1) }).choice).filter(c => c === choice).length / 200;
+const rate = (s: GameState, choice: string) => rateFor(s, choice);
+
+test('fourth and 15 at your own 20 in the first quarter is a punt for everyone', () => { expect(rate(at({ q: 1, clock: 600, spot: 20, distance: 15 }), 'punt')).toBe(1); });
+test('down 2, fourth and 5 at the opponent 20 with 0:04 left: field goal', () => { expect(rate(at({ q: 4, clock: 4, spot: 80, distance: 5, margin: -2 }), 'fieldGoal')).toBe(1); });
+test('down 4 on the last play: never a punt and never a field goal', () => { expect(rate(at({ q: 4, clock: 3, spot: 60, distance: 8, margin: -4 }), 'go')).toBe(1); });
+test('fourth and 1 at midfield splits coaches, and aggressive coaches go more', () => {
+  const s = at({ q: 2, clock: 500, spot: 50, distance: 1 }); expect(rate(s, 'go')).toBeGreaterThan(0.2); expect(rate(s, 'go')).toBeLessThan(0.95);
+  expect(rateFor(s, 'go', { aggression: 85 })).toBeGreaterThan(rateFor(s, 'go', { aggression: 15 }));
+});
+test('a poor game manager makes believable mistakes, never absurd ones', () => {
+  const s = at({ q: 3, clock: 400, spot: 62, distance: 3 }), poor = rateFor(s, 'punt', { gameManagement: 30 }), good = rateFor(s, 'punt', { gameManagement: 90 });
+  expect(Math.abs(poor - good)).toBeGreaterThan(0.05);
+  expect(rateFor(at({ q: 4, clock: 3, spot: 60, distance: 8, margin: -4 }), 'punt', { gameManagement: 1 })).toBe(0);
+});
+test('win probability: leading late is near 1, ties at kickoff near 0.5, monotonic in margin', () => {
+  expect(winProbability(gs({ q: 4, clock: 30, margin: 10 }), 'home')).toBeGreaterThan(0.97); expect(Math.abs(winProbability(gs({ q: 1, clock: 900, margin: 0 }), 'home') - 0.5)).toBeLessThan(0.08);
+  const ws = [-14, -7, -3, 0, 3, 7, 14].map(m => winProbability(gs({ q: 3, clock: 300, margin: m }), 'home'));
+  for (let k = 1; k < ws.length; k++) expect(ws[k]).toBeGreaterThan(ws[k - 1]);
+  expect(winProbability(gs({ q: 3, clock: 300, margin: 3 }), 'home') + winProbability(gs({ q: 3, clock: 300, margin: 3 }), 'away')).toBeCloseTo(1, 6);
+});

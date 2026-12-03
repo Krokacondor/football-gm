@@ -9,7 +9,7 @@ export interface KickFlight { distance: number; hang: number; lateral: number; h
 
 const between = (v: number, lo: number, hi: number) => lo + (hi - lo) * clamp((v - 40) / 50, 0, 1);
 /** Field-goal model parameters shared by the kick and its probability, so estimate and outcome agree. */
-const fgRange = (k: Actor, ctx: RatingCtx) => 45 + 0.15 * effective(k, 'kickPower', ctx);
+export const fgRange = (k: Actor, ctx: RatingCtx) => 45 + 0.15 * effective(k, 'kickPower', ctx);
 const fgSigma = (k: Actor, yards: number, ctx: RatingCtx) => Math.max(0.2, yards * (0.07 - 0.0005 * effective(k, 'kickAccuracy', ctx)));
 const RANGE_SD = 2.5, POST = 3.08;
 
