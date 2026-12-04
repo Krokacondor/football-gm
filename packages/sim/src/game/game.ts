@@ -1,5 +1,5 @@
 import { createRng, type Rng } from '@fgm/core';
-import { overall, type Coach, type League, type Team } from '@fgm/people';
+import { overall, type Coach, type HomeSite, type League, type SituationTag, type Team } from '@fgm/people';
 import { makeActor, offenseLineup, type Actor } from '../actors.js';
 import { callDefensePlan, callOffensePlan } from '../books/call.js';
 import type { GamePlan } from '../books/gameplan.js';
@@ -20,11 +20,16 @@ import { RULES } from './rules.js';
 import { applyScrimmage, applyTry, blockedKickKept, endOfPlay, kickingTeamRecovers, otCheck, returnTouchdown, safetyScored, startPossession, twoPointSituation, type DownFouls, type DownOutcome } from './score.js';
 import { callTimeout, newGame, nextPeriod, other, runoff, stopReason, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
+import { conditionTags, weatherFor, type Weather } from './weather.js';
 
 export interface GameOptions {
   league: League; homeId: string; awayId: string; seed: number;
   plans?: Record<Side, { offense: GamePlan; defense: GamePlan }>;
   lean?: Partial<Record<Side, Lean>>; playoff?: boolean; week?: number;
+  /** Overrides the weather drawn from the home site's climate. */
+  weather?: Weather;
+  /** A preseason game (August weather; fewer injuries). */
+  preseason?: boolean;
 }
 export type GamePlayRecord = PlayRecord & Required<Pick<PlayRecord, 'quarter' | 'clockBefore' | 'clockAfter' | 'timeouts' | 'phase' | 'flags' | 'gap'>>;
 export interface TeamBox { plays: number; yards: number; passYards: number; rushYards: number; firstDowns: number; turnovers: number; penalties: number; penaltyYards: number }
@@ -34,6 +39,8 @@ export interface GameRecord extends Recording {
   usage: Record<Side, UsageSummary>;
   box: { home: TeamBox; away: TeamBox; passing: Record<string, PlayerLine>; rushing: Record<string, PlayerLine>; receiving: Record<string, PlayerLine> };
   decisions: { t: number; side: Side; kind: string; note: string }[];
+  /** Where the game was played and its conditions. */
+  site: HomeSite; weather: Weather;
 }
 
 const meta = (t: Team): TeamMeta => ({ id: t.id, city: t.city, nickname: t.nickname, abbreviation: t.abbreviation, colors: t.colors });
@@ -61,6 +68,11 @@ export function simulateGame(o: GameOptions): GameRecord {
   const offRating = (side: Side) => { const t = T[side], ids = Object.values(t.depth.offense).map(x => x[0]).filter(Boolean), ps = t.players.filter(p => ids.includes(p.id));
     return ps.length ? ps.reduce((a, p) => a + overall(p.ratings, p.position), 0) / ps.length : 70; };
   const OR = { home: offRating('home'), away: offRating('away') };
+  // Conditions come from their own stream, so the weather never moves another draw.
+  const weather = o.weather ?? weatherFor(T.home.home, o.week ?? 1, createRng(o.seed).fork('weather'), { preseason: o.preseason });
+  const cond = conditionTags(weather);
+  /** Situation tags for a snap: the conditions, plus 'road' when the visitors have the ball. */
+  const tagsFor = (offense: Side): SituationTag[] => (offense === 'away' ? [...cond, 'road'] : [...cond]);
   const fatigue = new Map<string, number>();
   const usage: Record<Side, UsageSummary> = { home: {}, away: {} };
   const box: GameRecord['box'] = { home: emptyBox(), away: emptyBox(), passing: {}, rushing: {}, receiving: {} };
@@ -122,7 +134,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     const play = choice === 'onside' ? st('ko-onside') : choice === 'squib' ? st('ko-squib') : st(pick(rng, ['ko-deep-middle', 'ko-deep-middle', 'ko-deep-left', 'ko-deep-right']));
     const trails = s.quarter >= 4 && s.clock < 300 && s.score[kicking] < s.score[receiving];
     const rp = ret(receiving, trails, 'kick');
-    const r = simulateSpecial({ kicking: T[kicking], receiving: T[receiving], play, ret: rp, losX: s.spot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue });
+    const r = simulateSpecial({ kicking: T[kicking], receiving: T[receiving], play, ret: rp, losX: s.spot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond] });
     addFatigue(r);
     special(r, kicking, receiving, play, rp, before, 'kickoff', free ? 'Free kick' : 'Kickoff');
   };
@@ -198,7 +210,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     let good = false, defensiveReturn = false, rec: PlayRecord;
     if (choice === 'kick') {
       const play = st('fg-standard'), block = st(pick(rng, ['fgb-middle', 'fgb-middle', 'fgb-left', 'fgb-right']));
-      const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: block, losX: 100 - RULES.patSpot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue });
+      const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: block, losX: 100 - RULES.patSpot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond] });
       addFatigue(r);
       good = !!r.kick.good; defensiveReturn = r.outcome.scoredBy === 'defense';
       rec = encode(r, side, 100 - RULES.patSpot, `Extra point ${good ? 'is good' : r.kick.blocked ? 'is BLOCKED' : 'is no good'}${defensiveReturn ? ', returned for two' : ''}.`);
@@ -207,7 +219,7 @@ export function simulateGame(o: GameOptions): GameRecord {
       const sit = twoPointSituation(), losX = 100 - RULES.twoPointSpot;
       const oc = callOffensePlan(rng, coach(side, 'OC'), plans[side].offense, sit, lib, 0);
       const dc = callDefensePlan(rng, coach(opp, 'DC'), plans[opp].defense, sit, oc.play.personnel ?? '11', lib);
-      const r = simulatePlay({ offense: T[side], defense: T[opp], play: oc.play, call: dc, flip: oc.flip, losX, losY: 0, down: 4, distance: RULES.twoPointSpot, fatigue, library: lib, seed: rng.int(1, 2 ** 31), tags: side === 'away' ? ['road'] : [] });
+      const r = simulatePlay({ offense: T[side], defense: T[opp], play: oc.play, call: dc, flip: oc.flip, losX, losY: 0, down: 4, distance: RULES.twoPointSpot, fatigue, library: lib, seed: rng.int(1, 2 ** 31), tags: tagsFor(side) });
       addFatigue(r);
       good = r.outcome.end === 'touchdown' && r.outcome.scoredBy !== 'defense'; defensiveReturn = r.outcome.scoredBy === 'defense';
       rec = encode(r, side, losX, `Two-point try ${good ? 'is GOOD' : 'fails'}: ${describe(r, names, oc.play.name)}`);
@@ -223,7 +235,7 @@ export function simulateGame(o: GameOptions): GameRecord {
   const fieldGoal = () => {
     const side = s.possession, opp = other(side), before = s, losX = s.spot;
     const play = st('fg-standard'), block = st(pick(rng, ['fgb-middle', 'fgb-middle', 'fgb-left', 'fgb-right']));
-    const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: block, losX, losY, seed: rng.int(1, 2 ** 31), fatigue });
+    const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: block, losX, losY, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond] });
     addFatigue(r);
     const yards = 100 - losX + 17, out = r.outcome;
     let score: PlayRecord['score'], text: string, gap: GapKind = 'change';
@@ -261,7 +273,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     }
     const play = st(s.spot >= 55 ? 'p-pooch' : pick(rng, ['p-standard', 'p-standard', 'p-left', 'p-right']));
     const rp = ret(opp, false, 'punt');
-    const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: rp, losX: s.spot, losY, seed: rng.int(1, 2 ** 31), fatigue });
+    const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: rp, losX: s.spot, losY, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond] });
     addFatigue(r);
     special(r, side, opp, play, rp, before, 'punt', 'Punt');
   };
@@ -350,7 +362,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     // Pre-snap fouls: a false start or delay kills the play; offside rides along with it.
     const lineup = (side: Side, pers: string) => [...offenseLineup(T[side], pers as never, fatigue).entries()].map(([slot, p]) => makeActor(p, 'O', slot, 0, 0, 0));
     const defActors = T[def].players.filter(p => Object.values(T[def].depth.defense).some(ids => ids[0] === p.id)).map(p => makeActor(p, 'D', p.position, 0, 0, 0));
-    const pre = preSnapFouls(rng, lineup(off, oc.play.personnel ?? '11'), defActors, { tags: [], road: off === 'away', tempo: lastTempo[off] === 'hurry', losX });
+    const pre = preSnapFouls(rng, lineup(off, oc.play.personnel ?? '11'), defActors, { tags: tagsFor(off), road: off === 'away', tempo: lastTempo[off] === 'hurry', losX });
     const flagSide = (f: Flag): Side => (f.side === 'O' ? off : def);
     if (pre && PENALTIES[pre.foul].deadBall) {
       const db = deadBallFoul(s, pre);
@@ -366,7 +378,7 @@ export function simulateGame(o: GameOptions): GameRecord {
       return;
     }
     const r = simulatePlay({ offense: T[off], defense: T[def], play: oc.play, call: dc, flip: oc.flip, losX, losY, down: s.down, distance: s.distance, fatigue, library: lib,
-      seed: rng.int(1, 2 ** 31), tags: off === 'away' ? ['road'] : [] });
+      seed: rng.int(1, 2 ** 31), tags: tagsFor(off) });
     addFatigue(r);
     const out = r.outcome, flags = [...r.flags, ...(pre ? [pre] : [])];
     const dout: DownOutcome = { gain: out.yards, end: out.end, possessionChange: out.possessionChange, returnSpot: out.returnSpot, scoredBy: out.scoredBy, safety: out.safety, touchback: out.touchback };
@@ -445,7 +457,7 @@ export function simulateGame(o: GameOptions): GameRecord {
   for (const p of plays) { p.startT = Math.round(t * 1000) / 1000; t += p.duration + p.gap.seconds; }
   const out: GameRecord = {
     format: 2, engineVersion: ENGINE_VERSION, seed: o.seed, league: { seed: o.league.seed, teamCount: o.league.teams.length }, home: meta(T.home), away: meta(T.away),
-    plays, final: { ...s.score }, usage, box,
+    plays, final: { ...s.score }, usage, box, site: { ...T.home.home }, weather,
     decisions: decisions.map(d => ({ t: plays[Math.min(d.at, plays.length - 1)]?.startT ?? 0, side: d.side, kind: d.kind, note: d.note })),
   };
   return out;

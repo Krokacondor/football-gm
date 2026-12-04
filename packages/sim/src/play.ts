@@ -63,14 +63,15 @@ export function buildWorld(i: PlayInput): World {
   const is34 = 'NT' in i.defense.depth.defense;
   const front = frontOf(i.library, i.call, is34), def = alignDefense(front, i.call, off, ranks, i.losY);
   const oLine = offenseLineup(i.offense, formation.personnel, i.fatigue), dLine = defenseLineup(i.defense, front, i.fatigue);
+  const tags = situationTags(i);
   const actors = [
-    ...off.map(a => makeActor(oLine.get(a.slot)!, 'O', a.slot, a.x, a.y, i.fatigue.get(oLine.get(a.slot)!.id) ?? 0)),
-    ...def.map(a => makeActor(dLine.get(a.slot)!, 'D', a.slot, a.x, a.y, i.fatigue.get(dLine.get(a.slot)!.id) ?? 0)),
+    ...off.map(a => makeActor(oLine.get(a.slot)!, 'O', a.slot, a.x, a.y, i.fatigue.get(oLine.get(a.slot)!.id) ?? 0, tags)),
+    ...def.map(a => makeActor(dLine.get(a.slot)!, 'D', a.slot, a.x, a.y, i.fatigue.get(dLine.get(a.slot)!.id) ?? 0, tags)),
   ];
   const w: World = {
     t: 0, rng: createRng(i.seed), actors, byId: new Map(actors.map(a => [a.id, a])), brains: new Map(),
     ball: { mode: 'snap', x: 0, y: i.losY, z: 0.5, holder: null }, log: undefined as unknown as CheckLog, events: [],
-    play: i.play, call: i.call, losY: i.losY, tags: situationTags(i), blocks: [], hist: new Map(),
+    play: i.play, call: i.call, losY: i.losY, tags, blocks: [], hist: new Map(),
     carrier: null, scramble: false, dead: null, deadAt: 0, systems: [],
     shared: { front, ranks, offAlign: off, defAlign: def, goalX: 100 - i.losX, flip: i.flip, formationUnder: formation.under },
   };

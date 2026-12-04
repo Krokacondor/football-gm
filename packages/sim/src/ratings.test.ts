@@ -27,3 +27,8 @@ test('only ratings.ts calls traitAdjust', () => {
   for (const f of files(dir).filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('ratings.ts')))
     expect(readFileSync(f, 'utf8'), f).not.toMatch(/traitAdjust\(/);
 });
+test('rain lowers hands by 4 but not speed', () => {
+  const a = actorWith({ hands: 70, speed: 80 });
+  expect(effective(a, 'hands', { tags: ['rain'] })).toBe(66);
+  expect(effective(a, 'speed', { tags: ['rain'] })).toBe(80);
+});

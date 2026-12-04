@@ -32,7 +32,7 @@ const snap = (w: World, t: number): Frame => {
 
 function buildSpecialWorld(i: SpecialInput, kUnit: UnitKind, rUnit: UnitKind, spots: { kicking: Spot[]; receiving: Spot[] }): World {
   const kl = unitLineup(i.kicking, kUnit, i.fatigue), rl = unitLineup(i.receiving, rUnit, i.fatigue);
-  const mk = (side: 'O' | 'D', s: Spot, p: ReturnType<typeof kl.get>) => { const a = makeActor(p!, side, s.slot, s.x, s.y + i.losY, i.fatigue.get(p!.id) ?? 0); a.mem.laneY = s.y; return a; };
+  const mk = (side: 'O' | 'D', s: Spot, p: ReturnType<typeof kl.get>) => { const a = makeActor(p!, side, s.slot, s.x, s.y + i.losY, i.fatigue.get(p!.id) ?? 0, i.tags ?? []); a.mem.laneY = s.y; return a; };
   const actors: Actor[] = [...spots.kicking.map(s => mk('O', s, kl.get(s.slot))), ...spots.receiving.map(s => mk('D', s, rl.get(s.slot)))];
   const w: World = {
     t: 0, rng: createRng(i.seed), actors, byId: new Map(actors.map(a => [a.id, a])), brains: new Map(),

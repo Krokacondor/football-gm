@@ -1,5 +1,5 @@
 import type { Position, Ratings } from '@fgm/core';
-import { overall, type Player, type Team } from '@fgm/people';
+import { overall, type Player, type SituationTag, type Team } from '@fgm/people';
 import { limitsFor, type Body, type Limits } from './kinematics.js';
 import { effective } from './ratings.js';
 import { PERSONNEL_SLOTS, slotRole, type Front, type FrontRole, type Personnel } from './playbook/schema.js';
@@ -14,10 +14,11 @@ export interface Actor extends Body {
 }
 const TIRED = 0.85;
 
-export function makeActor(p: Player, side: Side, slot: string, x: number, y: number, fatigue: number): Actor {
+/** `tags`: the situation the actor plays in (weather footing lowers his speed limits). */
+export function makeActor(p: Player, side: Side, slot: string, x: number, y: number, fatigue: number, tags: readonly SituationTag[] = []): Actor {
   const a: Actor = { id: `${side}:${slot}`, playerId: p.id, side, slot, pos: p.position, base: p.ratings, traits: p.traits, morale: p.morale, fatigue,
     x, y, vx: 0, vy: 0, lim: { vmax: 0, amax: 0 }, brain: 'idle', mem: {} };
-  a.lim = limitsFor(effective(a, 'speed', { tags: [] }), effective(a, 'acceleration', { tags: [] }), effective(a, 'agility', { tags: [] }));
+  a.lim = limitsFor(effective(a, 'speed', { tags }), effective(a, 'acceleration', { tags }), effective(a, 'agility', { tags }));
   return a;
 }
 
