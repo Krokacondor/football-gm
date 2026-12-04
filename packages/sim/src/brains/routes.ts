@@ -30,7 +30,8 @@ export function prepareRoutes(w: World): void {
     a.mem.wi = 0; a.mem.startAt = 0.1 + (slot === 'RB' || slot === 'FB' ? 0.5 : 0);
     const presser = Object.entries(cover).find(([, c]) => c.kind === 'man' && c.target === slot)?.[0];
     const p = presser ? w.byId.get(`D:${presser}`) : undefined;
-    if (p && Math.hypot(p.x - a.x, p.y - a.y) < 1.8) {
+    // A receiver in motion can't be jammed at the line.
+    if (p && !a.mem.motion && Math.hypot(p.x - a.x, p.y - a.y) < 1.8) {
       const margin = opposed(w.rng, effective(a, 'routeRelease', { tags: w.tags }), effective(p, 'press', { tags: [...w.tags, 'manCoverage'] }), 10);
       const delay = clamp(0.35 - 0.01 * margin, 0, 0.7);
       a.mem.startAt = (a.mem.startAt as number) + delay;

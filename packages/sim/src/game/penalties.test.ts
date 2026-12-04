@@ -73,3 +73,9 @@ test("fouls on a kick return: the receivers' block in the back from the foul or 
   expect(kickFoulSpot(90, [flag('faceMask', 'O', 10)])).toBe(95);
   expect(kickFoulSpot(30, [flag('faceMask', 'O', 70), flag('blockInBack', 'D', 60)])).toBe('replay');
 });
+test('illegal motion costs 5 from the previous spot', () => {
+  const s = { ...newGame({ openingKick: 'away' }), phase: 'scrimmage' as const, possession: 'home' as const, spot: 30, down: 2 as const, distance: 6 };
+  const o = enforce(s, { gain: 12, end: 'tackle', possessionChange: false }, [{ foul: 'illegalMotion', side: 'O', player: 'O:Z', t: 0, spotX: 28 }]);
+  expect(o.accept).toMatchObject({ spot: 25, down: 2, distance: 11 });
+  expect(o.decline).toMatchObject({ spot: 42, down: 1 });
+});

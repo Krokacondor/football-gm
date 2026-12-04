@@ -9,7 +9,7 @@ import { applyScrimmage, type DownOutcome } from './score.js';
 import { other, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
 
-export type Foul = 'falseStart' | 'offside' | 'delay' | 'holdingO' | 'holdingD' | 'dpi' | 'opi' | 'illegalContact' | 'roughing' | 'faceMask' | 'blockInBack';
+export type Foul = 'falseStart' | 'offside' | 'delay' | 'holdingO' | 'holdingD' | 'dpi' | 'opi' | 'illegalContact' | 'roughing' | 'faceMask' | 'blockInBack' | 'illegalMotion' | 'illegalShift';
 /** A flag: who, when, and where (spotX in the offense's yard lines, the play's line of scrimmage = losX). `player` is the actor id. */
 export interface Flag { foul: Foul; side: 'O' | 'D'; player: string; t: number; spotX: number }
 export interface PenaltyRule { yards: number; spot: 'previous' | 'foul' | 'succeeding'; autoFirst: boolean; lossOfDown: boolean; deadBall: boolean }
@@ -27,6 +27,8 @@ export const PENALTIES: Record<Foul, PenaltyRule> = {
   roughing: { yards: 15, spot: 'previous', autoFirst: true, lossOfDown: false, deadBall: false },
   faceMask: { yards: 15, spot: 'succeeding', autoFirst: true, lossOfDown: false, deadBall: false },
   blockInBack: { yards: 10, spot: 'foul', autoFirst: false, lossOfDown: false, deadBall: false },
+  illegalMotion: { yards: 5, spot: 'previous', autoFirst: false, lossOfDown: false, deadBall: false },
+  illegalShift: { yards: 5, spot: 'previous', autoFirst: false, lossOfDown: false, deadBall: false },
 };
 
 /** How much more often a player fouls than an average one: discipline 60 → 1×, 30 → 1.75×, 80 → 0.5×. */

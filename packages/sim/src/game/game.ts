@@ -7,6 +7,10 @@ import { isSuccess, type UsageSummary } from '../books/scout.js';
 import { ENGINE_VERSION } from '../constants.js';
 import { LIBRARY } from '../playbook/library/index.js';
 import { situationOf } from '../playbook/situations.js';
+import { alignOffense } from '../playbook/align.js';
+import { mirrorFormation } from '../playbook/schema.js';
+import { noPreSnap, type PreSnap } from '../presnap/index.js';
+import { chooseMotion } from '../presnap/motion.js';
 import { simulatePlay, type PlayResult } from '../play.js';
 import { encodePlay, HZ, type PlayPhase, type PlayRecord, type Recording, type TeamMeta } from '../recording.js';
 import { describe, weekOnePlans } from '../scrimmage.js';
@@ -73,6 +77,8 @@ export function simulateGame(o: GameOptions): GameRecord {
   const cond = conditionTags(weather);
   /** Situation tags for a snap: the conditions, plus 'road' when the visitors have the ball. */
   const tagsFor = (offense: Side): SituationTag[] => (offense === 'away' ? [...cond, 'road'] : [...cond]);
+  // Pre-snap choices draw from their own stream.
+  const presnapRng = createRng(o.seed).fork('presnap');
   const fatigue = new Map<string, number>();
   const usage: Record<Side, UsageSummary> = { home: {}, away: {} };
   const box: GameRecord['box'] = { home: emptyBox(), away: emptyBox(), passing: {}, rushing: {}, receiving: {} };
@@ -384,7 +390,10 @@ export function simulateGame(o: GameOptions): GameRecord {
       if (db.runoff) tick(db.runoff);
       return;
     }
-    const r = simulatePlay({ offense: T[off], defense: T[def], play: oc.play, call: dc, flip: oc.flip, losX, losY, down: s.down, distance: s.distance, fatigue, library: lib,
+    // Pre-snap: the offense may put a man in motion.
+    const f0 = lib.formations.find(f => f.id === oc.play.formationId)!, aligned = alignOffense(oc.flip ? mirrorFormation(f0) : f0, losY);
+    const presnap: PreSnap = { ...noPreSnap(), motion: chooseMotion(presnapRng, oc.play, aligned, losY, coach(off, 'OC').preferences.motion, lastTempo[off] === 'hurry') };
+    const r = simulatePlay({ offense: T[off], defense: T[def], play: oc.play, call: dc, flip: oc.flip, losX, losY, down: s.down, distance: s.distance, fatigue, library: lib, presnap,
       seed: rng.int(1, 2 ** 31), tags: tagsFor(off), wind: windFor(weather, dir(off)) });
     addFatigue(r);
     const out = r.outcome, flags = [...r.flags, ...(pre ? [pre] : [])];
@@ -413,6 +422,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     const summary = `${ordinal(before.down)} & ${before.distance} at ${spotText(losX)}: ${describe(r, names, oc.play.name)}${flags.length ? ` Flag: ${flags.map(f => f.foul).join(', ')} (${accepted ? 'accepted' : 'declined'}).` : ''}`;
     const rec = encode(r, off, losX, summary);
     rec.offenseCall = { id: oc.play.id, name: oc.play.name }; rec.defenseCall = { id: dc.id, name: dc.name };
+    if (presnap.motion) rec.presnap = { motion: r.actors.findIndex(a => a.id === `O:${presnap.motion!.slot}`) };
     // Clock: the play's own seconds, then whether it keeps running to the next snap.
     const prevQ = s.quarter;
     s = next;

@@ -31,6 +31,9 @@ export interface PlayRecord {
   score?: { side: 'home' | 'away'; kind: ScoreKind };
   /** Format 2: +1 when the offense attacks toward x = 100 this period, −1 otherwise (teams change goals after the 1st and 3rd quarters). */
   attack?: 1 | -1;
+  /** Format 2: what happened before the snap. `motion` and `alert.player` are actor indexes. */
+  presnap?: { motion?: number; disguised?: boolean; audible?: { from: string; to: string }; protectionMiss?: boolean; defCheck?: { from: string; to: string };
+    alert?: { player: number; kind: 'run' | 'pass' | 'screen'; correct: boolean }; rotation?: boolean };
 }
 export interface Recording { format: 1 | 2; engineVersion: string; seed: number; league: { seed: number; teamCount: number }; home: TeamMeta; away: TeamMeta; plays: PlayRecord[] }
 

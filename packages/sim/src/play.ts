@@ -10,6 +10,9 @@ import { mirrorFormation, type DefenseCall, type Library, type OffensePlay } fro
 import type { Flag } from './game/penalties.js';
 import { effective, type Wind } from './ratings.js';
 import { setupPlay } from './setup.js';
+import { foulCheck } from './game/penalties.js';
+import type { PreSnap } from './presnap/index.js';
+import { adjustAt, moverAt } from './presnap/motion.js';
 
 export interface PlayInput {
   offense: Team; defense: Team; play: OffensePlay; call: DefenseCall;
@@ -25,6 +28,8 @@ export interface PlayInput {
   tags?: SituationTag[];
   /** Wind relative to the offense (mph). */
   wind?: Wind;
+  /** What was settled before the snap (motion, disguise, reads, audibles); replayed, never re-rolled. */
+  presnap?: PreSnap;
 }
 export interface Frame { t: number; pos: Float32Array; ball: [number, number, number]; holder: number }
 export type PlayEnd = 'tackle' | 'outOfBounds' | 'touchdown' | 'incomplete' | 'interception' | 'fumble' | 'sack' | 'throwaway' | 'timeout';
@@ -48,7 +53,7 @@ export interface PlayResult {
   flags: Flag[];
 }
 
-const PRE_SNAP = 1.2, POST_WHISTLE = 1.4;
+const PRE_SNAP = 1.2, PRE_SNAP_MOTION = 2.2, POST_WHISTLE = 1.4;
 const LINEMEN = new Set(['OT', 'OG', 'C', 'IDL', 'EDGE']);
 
 function situationTags(i: PlayInput): SituationTag[] {
@@ -61,9 +66,12 @@ function situationTags(i: PlayInput): SituationTag[] {
 export function buildWorld(i: PlayInput): World {
   const formation0 = i.library.formations.find(f => f.id === i.play.formationId)!;
   const formation = i.flip ? mirrorFormation(formation0) : formation0;
-  const off = alignOffense(formation, i.losY), ranks = receiverRanks(off, i.losY);
+  const motion = i.presnap?.motion ?? null, offPre = alignOffense(formation, i.losY);
+  // Motion: the snap alignment has the mover at his new spot; the defense aligns to that, having first aligned to the formation as shown.
+  const off = motion ? offPre.map(a => (a.slot === motion.slot ? { slot: a.slot, x: motion.to.x, y: motion.to.y } : a)) : offPre, ranks = receiverRanks(off, i.losY);
   const is34 = 'NT' in i.defense.depth.defense;
   const front = frontOf(i.library, i.call, is34), def = alignDefense(front, i.call, off, ranks, i.losY);
+  const defPre = motion ? alignDefense(front, i.call, offPre, receiverRanks(offPre, i.losY), i.losY) : def;
   const oLine = offenseLineup(i.offense, formation.personnel, i.fatigue), dLine = defenseLineup(i.defense, front, i.fatigue);
   const tags = situationTags(i);
   const actors = [
@@ -75,10 +83,26 @@ export function buildWorld(i: PlayInput): World {
     ball: { mode: 'snap', x: 0, y: i.losY, z: 0.5, holder: null }, log: undefined as unknown as CheckLog, events: [],
     play: i.play, call: i.call, losY: i.losY, tags, blocks: [], hist: new Map(),
     carrier: null, scramble: false, dead: null, deadAt: 0, systems: [],
-    shared: { front, ranks, offAlign: off, defAlign: def, goalX: 100 - i.losX, flip: i.flip, formationUnder: formation.under, wind: i.wind },
+    shared: { front, ranks, offAlign: off, defAlign: def, goalX: 100 - i.losX, flip: i.flip, formationUnder: formation.under, wind: i.wind,
+      presnap: i.presnap, preOff: Object.fromEntries(offPre.map(a => [a.slot, { x: a.x, y: a.y }])), preDef: Object.fromEntries(defPre.map(a => [a.slot, { x: a.x, y: a.y }])) },
   };
   w.log = new CheckLog(() => w.t);
+  w.shared.snapPos = Object.fromEntries(actors.map(a => [a.id, { x: a.x, y: a.y }]));
+  if (motion) w.byId.get(`O:${motion.slot}`)!.mem.motion = true;
   return w;
+}
+
+/** Put everyone where they stand at pre-snap time t (t ≤ 0): the motion man on his way, defenders sliding with him; static without motion. */
+export function preSnapPose(w: World, t: number): void {
+  const m = (w.shared.presnap as PreSnap | undefined)?.motion, snapPos = w.shared.snapPos as Record<string, { x: number; y: number }>;
+  if (!m) return;
+  const preOff = w.shared.preOff as Record<string, { x: number; y: number }>, preDef = w.shared.preDef as Record<string, { x: number; y: number }>, u = adjustAt(t);
+  for (const a of w.actors) {
+    const fin = snapPos[a.id];
+    if (a.side === 'O' && a.slot === m.slot) { const p = moverAt(m, preOff[a.slot], t); a.x = p.x; a.y = p.y; }
+    else if (a.side === 'D' && preDef[a.slot]) { a.x = preDef[a.slot].x + (fin.x - preDef[a.slot].x) * u; a.y = preDef[a.slot].y + (fin.y - preDef[a.slot].y) * u; }
+    else { a.x = fin.x; a.y = fin.y; }
+  }
 }
 
 const snap = (w: World, t: number): Frame => {
@@ -131,8 +155,15 @@ function outcomeOf(w: World, i: PlayInput): PlayOutcome {
 export function simulatePlay(input: PlayInput): PlayResult {
   const w = buildWorld(input);
   setupPlay(w);
+  const motion = input.presnap?.motion;
+  if (motion) {
+    // Illegal motion (moving toward the line at the snap) or an illegal shift (not set for a second): live-ball fouls on the mover.
+    const mover = w.byId.get(`O:${motion.slot}`)!;
+    if (!foulCheck(w, 'illegalMotion', mover, 0.012)) foulCheck(w, 'illegalShift', mover, 0.004);
+  }
   const frames: Frame[] = [];
-  for (let t = -PRE_SNAP; t < 0; t += DT) frames.push(snap(w, t));
+  for (let t = -(motion ? PRE_SNAP_MOTION : PRE_SNAP); t < -1e-9; t += DT) { preSnapPose(w, t); frames.push(snap(w, t)); }
+  preSnapPose(w, 0);
   const sprint = new Map<string, number>();
   while (!w.dead && w.t < MAX_PLAY_SECONDS) {
     stepWorld(w);
