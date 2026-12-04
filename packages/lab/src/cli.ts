@@ -18,7 +18,7 @@ const usage = [
   '  npm run lab -- game [--seed 7] [--home ABBR --away ABBR] [--lean-home run|pass] [--lean-away run|pass] [--weather dome|clear|rain|snow|wind] [--preseason] [--out packages/viewer/public/recordings/game.json]',
   '  npm run lab -- season [--seed 7] [--weeks 3]',
   '  npm run lab -- stats [--plays 2000] [--seed 1] [--games 6]',
-  '  npm run calibrate -- [--games 2176] [--weeks 17] [--workers N] [--tweak id] [--title text] [--out docs/calibration/<date>-<engine>.md]',
+  '  npm run calibrate -- [--games 2176] [--weeks 17] [--workers N] [--tweak id] [--sensitivity] [--traits] [--title text] [--out docs/calibration/<date>-<engine>.md]',
   '  npm run lab -- inspect [--play dagger-trips] [--call c3-sky] [--seed 1] [--flip true]',
   '  npm run lab -- library-check [--seed 1] [--opponents 3]',
   '  npm run lab -- playbook [--seed 7] [--team ABBR] [--vs ABBR]',
@@ -38,7 +38,7 @@ switch (args[0]) {
   case 'game': gameCommand(flag); break;
   case 'season': await seasonCommand(flag); break;
   case 'stats': await statsCommand(flag); break;
-  case 'calibrate': await calibrateCommand(flag); break;
+  case 'calibrate': await calibrateCommand(flag, args); break;
   case 'inspect': inspectCommand(flag); break;
   case 'library-check': await libraryCheckCommand(flag); break;
   case 'playbook': playbookCommand(generateLeague(Number(flag('seed') ?? 7), 16), flag); break;
