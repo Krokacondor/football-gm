@@ -20,7 +20,9 @@ import type { SpecialPlay } from './library.js';
 import { fgAlignment, kickoffAlignment, puntAlignment, type Spot } from './setup.js';
 import { unitLineup, type UnitKind } from './units.js';
 
-export interface SpecialInput { kicking: Team; receiving: Team; play: SpecialPlay; ret: SpecialPlay; losX: number; losY: number; seed: number; fatigue: ReadonlyMap<string, number>; tags?: SituationTag[]; wind?: Wind }
+export interface SpecialInput { kicking: Team; receiving: Team; play: SpecialPlay; ret: SpecialPlay; losX: number; losY: number; seed: number; fatigue: ReadonlyMap<string, number>; tags?: SituationTag[]; wind?: Wind;
+  /** Players who can't play (injured). */
+  unavailable?: ReadonlySet<string> }
 export interface KickInfo { kind: string; distance: number; hang: number; landedX: number; fairCatch: boolean; muffed: boolean; touchback: boolean; blocked: boolean; good?: boolean; recoveredBy: 'kicking' | 'receiving' }
 export interface SpecialResult extends PlayResult { kick: KickInfo }
 
@@ -31,7 +33,7 @@ const snap = (w: World, t: number): Frame => {
 };
 
 function buildSpecialWorld(i: SpecialInput, kUnit: UnitKind, rUnit: UnitKind, spots: { kicking: Spot[]; receiving: Spot[] }): World {
-  const kl = unitLineup(i.kicking, kUnit, i.fatigue), rl = unitLineup(i.receiving, rUnit, i.fatigue);
+  const kl = unitLineup(i.kicking, kUnit, i.fatigue, i.unavailable), rl = unitLineup(i.receiving, rUnit, i.fatigue, i.unavailable);
   const mk = (side: 'O' | 'D', s: Spot, p: ReturnType<typeof kl.get>) => { const a = makeActor(p!, side, s.slot, s.x, s.y + i.losY, i.fatigue.get(p!.id) ?? 0, i.tags ?? []); a.mem.laneY = s.y; return a; };
   const actors: Actor[] = [...spots.kicking.map(s => mk('O', s, kl.get(s.slot))), ...spots.receiving.map(s => mk('D', s, rl.get(s.slot)))];
   const w: World = {

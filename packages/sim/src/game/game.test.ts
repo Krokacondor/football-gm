@@ -65,3 +65,27 @@ test('rotation spreads defensive line snaps but not quarterback snaps', async ()
     expect(dt).toBeGreaterThanOrEqual(0.5); expect(dt).toBeLessThanOrEqual(0.9); expect(qb).toBe(1);
   }
 });
+
+test('injured players do not come back early', async () => {
+  const gs = await sims(10, s => simulateGame({ league: L, homeId: L.teams[s].id, awayId: L.teams[s + 5].id, seed: 500 + s }));
+  expect(gs.reduce((n, g) => n + g.injuries.length, 0)).toBeGreaterThan(0);
+  for (const g of gs) for (const inj of g.injuries) {
+    const later = g.plays.slice(inj.playIndex + 1).filter(p => p.actors.length > 0);
+    const on = (p: GameRecord['plays'][number]) => p.actors.some(a => a.playerId === inj.playerId);
+    if (inj.severity.kind === 'plays') expect(later.filter(p => p.phase === 'scrimmage').slice(0, inj.severity.plays).some(on)).toBe(false);
+    else expect(later.some(on)).toBe(false);
+    expect(g.plays.some(p => p.gap.kind === 'injury' && p.summary.startsWith(`Injury: ${inj.name}`))).toBe(true);
+  }
+});
+test('every quarterback unavailable still yields a full game', () => {
+  const qbs = L.teams.flatMap(t => t.players.filter(p => p.position === 'QB').map(p => p.id));
+  const g = simulateGame({ league: L, homeId: L.teams[0].id, awayId: L.teams[1].id, seed: 9, unavailable: qbs });
+  expect(g.plays.at(-1)!.summary).toBe('Final.');
+  expect(g.plays.filter(p => p.phase === 'scrimmage' && p.actors.length > 0).length).toBeGreaterThan(80);
+  expect(g.plays.some(p => p.actors.some(a => qbs.includes(a.playerId)))).toBe(false);
+});
+test('preseason games have fewer injuries', async () => {
+  const count = async (preseason: boolean) => (await sims(20, s => simulateGame({ league: L, homeId: L.teams[s % 16].id, awayId: L.teams[(s + 7) % 16].id, seed: 600 + s, preseason })))
+    .reduce((n, g) => n + g.injuries.length, 0);
+  expect(await count(true)).toBeLessThan(await count(false));
+});

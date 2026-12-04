@@ -16,9 +16,9 @@ export const UNIT_SLOTS: Record<UnitKind, string[]> = {
 };
 
 const TIRED = 0.85;
-/** Who plays on a special-teams unit: specialists from the depth chart, then the best fits by role; 11 distinct players, never fewer. */
-export function unitLineup(team: Team, kind: UnitKind, fatigue: ReadonlyMap<string, number>): Map<string, Player> {
-  const byId = new Map(team.players.map(p => [p.id, p])), used = new Set<string>(), m = new Map<string, Player>();
+/** Who plays on a special-teams unit: specialists from the depth chart, then the best fits by role; 11 distinct players, never fewer, never an unavailable one. */
+export function unitLineup(team: Team, kind: UnitKind, fatigue: ReadonlyMap<string, number>, unavailable: ReadonlySet<string> = new Set()): Map<string, Player> {
+  const byId = new Map(team.players.map(p => [p.id, p])), used = new Set<string>(unavailable), m = new Map<string, Player>();
   const sp = team.depth.special, o = team.depth.offense, d = team.depth.defense;
   const starters = new Set([...Object.values(o), ...Object.values(d)].map(ids => ids[0]).filter(Boolean));
   const fresh = (p: Player) => (fatigue.get(p.id) ?? 0) < TIRED;

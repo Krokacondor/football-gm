@@ -27,6 +27,7 @@ import { chooseAcceptance, deadBallFoul, enforce, kickFoulSpot, PENALTIES, preSn
 import { RULES } from './rules.js';
 import { applyScrimmage, applyTry, blockedKickKept, endOfPlay, kickingTeamRecovers, otCheck, returnTouchdown, safetyScored, startPossession, twoPointSituation, type DownFouls, type DownOutcome } from './score.js';
 import { crowdNoise } from './crowd.js';
+import { exposures, injuryChance, injuryTimeout, rollSeverity, severityText, type Injury } from './injury.js';
 import { callTimeout, newGame, nextPeriod, other, runoff, stopReason, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
 import { conditionTags, goalChoice, weatherFamilyBias, weatherFor, weatherPassShift, windFor, type Weather } from './weather.js';
@@ -41,11 +42,15 @@ export interface GameOptions {
   preseason?: boolean;
   /** What each side's defense knows of the other offense (its scouting report); defaults to the opposing coaches' known tastes. */
   scouts?: Partial<Record<Side, OpponentScout | null>>;
+  /** Players who can't play this game (injured before it). */
+  unavailable?: string[];
 }
 export type GamePlayRecord = PlayRecord & Required<Pick<PlayRecord, 'quarter' | 'clockBefore' | 'clockAfter' | 'timeouts' | 'phase' | 'flags' | 'gap'>>;
 export interface TeamBox { plays: number; yards: number; passYards: number; rushYards: number; firstDowns: number; turnovers: number; penalties: number; penaltyYards: number }
 export interface PlayerLine { side: Side; name: string; att: number; comp: number; car: number; rec: number; yds: number; td: number; int: number }
 export interface GameRecord extends Recording {
+  /** Players hurt in this game, in order. */
+  injuries: Injury[];
   format: 2; plays: GamePlayRecord[]; final: { home: number; away: number };
   usage: Record<Side, UsageSummary>;
   box: { home: TeamBox; away: TeamBox; passing: Record<string, PlayerLine>; rushing: Record<string, PlayerLine>; receiving: Record<string, PlayerLine>;
@@ -70,14 +75,22 @@ export function simulateGame(o: GameOptions): GameRecord {
   const rng = createRng(o.seed), lib = LIBRARY;
   const team = (id: string) => o.league.teams.find(t => t.id === id)!;
   const T: Record<Side, Team> = { home: team(o.homeId), away: team(o.awayId) };
+  // Injuries come from their own stream, so a hurt player never changes the play he was hurt on.
+  const injRng = createRng(o.seed).fork('injuries'), injuries: Injury[] = [], outUntil = new Map<string, number>(), pendingInjury: string[] = [];
+  const excessTimeouts: Record<Side, number> = { home: 0, away: 0 };
+  let scrimmageSnaps = 0;
+  const preset = new Set(o.unavailable ?? []);
+  const unavailable = (): ReadonlySet<string> => { const out = new Set(preset); for (const [id, until] of outUntil) if (until > scrimmageSnaps) out.add(id); return out; };
   const coach = (side: Side, role: 'HC' | 'OC' | 'DC') => o.league.coaches.find(c => c.id === T[side].coachIds[role])! as Coach;
   const plans = o.plans ?? { home: weekOnePlans(o.league, T.home, T.away, lib), away: weekOnePlans(o.league, T.away, T.home, lib) };
   const names = new Map([...T.home.players, ...T.away.players].map(p => [p.id, `${p.firstName} ${p.lastName}`]));
+  /** The kicker or punter the coach is counting on: the first available on the depth chart, else anyone at the position, else anyone. */
   const specialist = (side: Side, pos: 'K' | 'P'): Actor => {
-    const t = T[side], id = t.depth.special[pos]?.[0], p = t.players.find(x => x.id === id) ?? t.players.find(x => x.position === pos) ?? t.players[0];
+    const t = T[side], out = unavailable(), ok = (id: string | undefined) => !!id && !out.has(id);
+    const id = (t.depth.special[pos] ?? []).find(ok), p = t.players.find(x => x.id === id) ?? t.players.find(x => x.position === pos && ok(x.id)) ?? t.players.find(x => ok(x.id)) ?? t.players[0];
     return makeActor(p, 'O', pos, 0, 0, 0);
   };
-  const K = { home: specialist('home', 'K'), away: specialist('away', 'K') }, P = { home: specialist('home', 'P'), away: specialist('away', 'P') };
+  const K = { get home() { return specialist('home', 'K'); }, get away() { return specialist('away', 'K'); } }, P = { get home() { return specialist('home', 'P'); }, get away() { return specialist('away', 'P'); } };
   const offRating = (side: Side) => { const t = T[side], ids = Object.values(t.depth.offense).map(x => x[0]).filter(Boolean), ps = t.players.filter(p => ids.includes(p.id));
     return ps.length ? ps.reduce((a, p) => a + overall(p.ratings, p.position), 0) / ps.length : 70; };
   const OR = { home: offRating('home'), away: offRating('away') };
@@ -125,6 +138,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     const g: GamePlayRecord = { ...rec, index: plays.length, quarter: x.before.quarter, clockBefore: x.before.clock, clockAfter: s.clock, timeouts: { ...s.timeouts }, phase: x.phase,
       flags: x.flags ?? [], scoreBefore: { ...x.before.score }, scoreAfter: { ...s.score }, drive, gap: { kind: x.gap, seconds: gapSeconds(x.gap, 0) }, score: x.score, attack: rec.attack ?? dir(rec.offense) };
     plays.push(g);
+    if (rec.kind !== 'marker') for (const text of pendingInjury.splice(0)) marker('injury', text);
   };
   const marker = (kind: GapKind, summary: string) => {
     const side = s.possession, abs = absX(side, s.spot);
@@ -147,6 +161,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     const otReceiver: Side | undefined = q === 4 && tied ? (rng.chance(0.5) ? 'home' : 'away') : undefined;
     s = nextPeriod(s, { otReceiver });
     if (q === 2) for (const [k, v] of fatigue) fatigue.set(k, v * 0.25);   // halftime
+    if (q === 2 || q === 4) { excessTimeouts.home = 0; excessTimeouts.away = 0; }
     if (otReceiver) note(otReceiver, 'coinToss', `${teamName(otReceiver)} win the overtime coin toss and will receive.`);
     if (s.phase !== 'end') { period++; homeDir = period % 2 === 1 ? (-homeDir as 1 | -1) : period === 2 ? chooseGoal(other(s.kickoffTo), false) : rng.chance(0.5) ? 1 : -1; if (period === 2) windNote(other(s.kickoffTo)); }
     marker(s.phase === 'end' ? 'quarter' : q === 2 ? 'half' : 'quarter', s.phase === 'end' ? 'Final.' : q === 2 ? 'Halftime.' : q === 4 ? 'End of regulation: overtime.' : `End of the ${ordinal(q)} quarter.`);
@@ -164,7 +179,8 @@ export function simulateGame(o: GameOptions): GameRecord {
     const play = choice === 'onside' ? st('ko-onside') : choice === 'squib' ? st('ko-squib') : st(pick(rng, ['ko-deep-middle', 'ko-deep-middle', 'ko-deep-left', 'ko-deep-right']));
     const trails = s.quarter >= 4 && s.clock < 300 && s.score[kicking] < s.score[receiving];
     const rp = ret(receiving, trails, 'kick');
-    const r = simulateSpecial({ kicking: T[kicking], receiving: T[receiving], play, ret: rp, losX: s.spot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond], wind: windFor(weather, dir(kicking)) });
+    const r = simulateSpecial({ kicking: T[kicking], receiving: T[receiving], play, ret: rp, losX: s.spot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond], wind: windFor(weather, dir(kicking)), unavailable: unavailable() });
+    hurt(r, a => (a.side === 'O' ? kicking : receiving));
     addFatigue(r);
     special(r, kicking, receiving, play, rp, before, 'kickoff', free ? 'Free kick' : 'Kickoff');
   };
@@ -240,7 +256,8 @@ export function simulateGame(o: GameOptions): GameRecord {
     let good = false, defensiveReturn = false, rec: PlayRecord;
     if (choice === 'kick') {
       const play = st('fg-standard'), block = st(pick(rng, ['fgb-middle', 'fgb-middle', 'fgb-left', 'fgb-right']));
-      const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: block, losX: 100 - RULES.patSpot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond], wind: windFor(weather, dir(side)) });
+      const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: block, losX: 100 - RULES.patSpot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond], wind: windFor(weather, dir(side)), unavailable: unavailable() });
+    hurt(r, a => (a.side === 'O' ? side : opp));
       addFatigue(r);
       good = !!r.kick.good; defensiveReturn = r.outcome.scoredBy === 'defense';
       rec = encode(r, side, 100 - RULES.patSpot, `Extra point ${good ? 'is good' : r.kick.blocked ? 'is BLOCKED' : 'is no good'}${defensiveReturn ? ', returned for two' : ''}.`);
@@ -249,7 +266,8 @@ export function simulateGame(o: GameOptions): GameRecord {
       const sit = twoPointSituation(), losX = 100 - RULES.twoPointSpot;
       const oc = callOffensePlan(rng, coach(side, 'OC'), plans[side].offense, sit, lib, 0, 0, weatherExtras);
       const dc = callDefensePlan(rng, coach(opp, 'DC'), plans[opp].defense, sit, oc.play.personnel ?? '11', lib);
-      const r = simulatePlay({ offense: T[side], defense: T[opp], play: oc.play, call: dc, flip: oc.flip, losX, losY: 0, down: 4, distance: RULES.twoPointSpot, fatigue, library: lib, seed: rng.int(1, 2 ** 31), tags: tagsFor(side), wind: windFor(weather, dir(side)) });
+      const r = simulatePlay({ offense: T[side], defense: T[opp], play: oc.play, call: dc, flip: oc.flip, losX, losY: 0, down: 4, distance: RULES.twoPointSpot, fatigue, library: lib, seed: rng.int(1, 2 ** 31), tags: tagsFor(side), wind: windFor(weather, dir(side)), unavailable: unavailable() });
+      hurt(r, a => (a.side === 'O' ? side : opp));
       addFatigue(r);
       good = r.outcome.end === 'touchdown' && r.outcome.scoredBy !== 'defense'; defensiveReturn = r.outcome.scoredBy === 'defense';
       rec = encode(r, side, losX, `Two-point try ${good ? 'is GOOD' : 'fails'}: ${describe(r, names, oc.play.name)}`);
@@ -265,7 +283,8 @@ export function simulateGame(o: GameOptions): GameRecord {
   const fieldGoal = () => {
     const side = s.possession, opp = other(side), before = s, losX = s.spot;
     const play = st('fg-standard'), block = st(pick(rng, ['fgb-middle', 'fgb-middle', 'fgb-left', 'fgb-right']));
-    const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: block, losX, losY, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond], wind: windFor(weather, dir(side)) });
+    const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: block, losX, losY, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond], wind: windFor(weather, dir(side)), unavailable: unavailable() });
+    hurt(r, a => (a.side === 'O' ? side : opp));
     addFatigue(r);
     const yards = 100 - losX + 17, out = r.outcome;
     let score: PlayRecord['score'], text: string, gap: GapKind = 'change';
@@ -303,7 +322,8 @@ export function simulateGame(o: GameOptions): GameRecord {
     }
     const play = st(s.spot >= 55 ? 'p-pooch' : pick(rng, ['p-standard', 'p-standard', 'p-left', 'p-right']));
     const rp = ret(opp, false, 'punt');
-    const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: rp, losX: s.spot, losY, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond], wind: windFor(weather, dir(side)) });
+    const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: rp, losX: s.spot, losY, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond], wind: windFor(weather, dir(side)), unavailable: unavailable() });
+    hurt(r, a => (a.side === 'O' ? side : opp));
     addFatigue(r);
     special(r, side, opp, play, rp, before, 'punt', 'Punt');
   };
@@ -390,10 +410,10 @@ export function simulateGame(o: GameOptions): GameRecord {
     const oc = callOffensePlan(rng, coach(off, 'OC'), plans[off].offense, sit, lib, losY, shift, weatherExtras);
     const dc = callDefensePlan(rng, coach(def, 'DC'), plans[def].defense, sit, oc.play.personnel ?? '11', lib);
     // Pre-snap fouls: a false start or delay kills the play; offside rides along with it.
-    const lineup = (side: Side, pers: string) => [...offenseLineup(T[side], pers as never, fatigue).entries()].map(([slot, p]) => makeActor(p, 'O', slot, 0, 0, 0));
+    const lineup = (side: Side, pers: string) => [...offenseLineup(T[side], pers as never, fatigue, unavailable()).entries()].map(([slot, p]) => makeActor(p, 'O', slot, 0, 0, 0));
     const defActors = T[def].players.filter(p => Object.values(T[def].depth.defense).some(ids => ids[0] === p.id)).map(p => makeActor(p, 'D', p.position, 0, 0, 0));
     const crowd = crowdNoise(T.home, s, off);
-    const pre = preSnapFouls(rng, lineup(off, oc.play.personnel ?? '11'), defActors, { tags: tagsFor(off), crowd, tempo: lastTempo[off] === 'hurry', losX });
+    const pre = preSnapFouls(rng, lineup(off, oc.play.personnel ?? '11'), defActors.filter(a => !unavailable().has(a.playerId)), { tags: tagsFor(off), crowd, tempo: lastTempo[off] === 'hurry', losX });
     const flagSide = (f: Flag): Side => (f.side === 'O' ? off : def);
     if (pre && PENALTIES[pre.foul].deadBall) {
       const db = deadBallFoul(s, pre);
@@ -414,7 +434,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     // The defense may disguise its coverage; then the quarterback reads the look and the protection identifies the pressure.
     const disguise = presnapRng.chance(disguiseChance(coach(def, 'DC'), dc, frontOf(lib, dc, 'NT' in T[def].depth.defense)));
     let input = { offense: T[off], defense: T[def], play: oc.play, call: dc, flip: oc.flip, losX, losY, down: s.down, distance: s.distance, fatigue, library: lib,
-      seed: rng.int(1, 2 ** 31), tags: tagsFor(off), wind: windFor(weather, dir(off)), crowd };
+      seed: rng.int(1, 2 ** 31), tags: tagsFor(off), wind: windFor(weather, dir(off)), crowd, unavailable: unavailable() };
     const psSeed = presnapRng.int(1, 2 ** 31);
     let presnap = preSnap(input, { motion, disguise, dc: coach(def, 'DC'), seed: psSeed });
     // The quarterback may check out of a bad look into another game-plan play with the same personnel (one audible a snap).
@@ -445,6 +465,8 @@ export function simulateGame(o: GameOptions): GameRecord {
     presnap = { ...presnap, defense: { check: defCheck, alert: alertKind ? { player: caller.id, kind: alertKind } : null, rotation } };
     const play = input.play;
     const r = simulatePlay({ ...input, presnap });
+    const injuredSides = hurt(r, a => (a.side === 'O' ? off : def), true);
+    scrimmageSnaps++;
     for (const a of r.actors) box.snaps[a.playerId] = (box.snaps[a.playerId] ?? 0) + 1;
     const tf = (tendency[def][play.formationId] ??= { run: 0, pass: 0, screen: 0 });
     tf[play.screen ? 'screen' : play.kind]++;
@@ -486,6 +508,16 @@ export function simulateGame(o: GameOptions): GameRecord {
     const stop = stopReason({ end: out.end, quarter: before.quarter, clock: Math.max(0, before.clock - Math.round(r.deadAt)), firstDown, possessionChange: s.possession !== off, scored: scoredNow, penalty: accepted });
     const r2 = runoff(s, Math.round(r.deadAt)); s = { ...r2.state, running: stop !== 'stopped' };
     if (r2.events.includes('twoMinuteWarning')) s = { ...s, running: false };
+    // Injury timeouts (NFL 4-5-3/4): free before the two-minute warning; after it a charged timeout, else an excess one.
+    for (const side of injuredSides) {
+      const it = injuryTimeout(s, side, { exempt: s.possession !== off || scoredNow, excessUsed: excessTimeouts[side], bothTeams: injuredSides.size === 2, foul: accepted && flags.length > 0,
+        warningNow: r2.events.includes('twoMinuteWarning') });
+      if (it.charged === 'none') continue;
+      s = it.state;
+      if (it.charged === 'excess') excessTimeouts[side]++;
+      if (it.penaltyYards) { box[side].penalties++; box[side].penaltyYards += it.penaltyYards; }
+      note(side, 'injuryTimeout', `Injury timeout: ${it.charged === 'timeout' ? `${teamName(side)} charged a timeout` : `excess timeout on the ${teamName(side)}`}${it.runoff ? ', 10-second runoff' : ''}${it.penaltyYards ? `, ${it.penaltyYards} yards` : ''}.`);
+    }
     const expired = s.clock === 0 && prevQ === s.quarter;
     const fouls: DownFouls = !flags.length || !accepted ? 'none' : flags.every(f => f.side === 'D') ? 'defense' : flags.every(f => f.side === 'O') ? 'offense' : 'offsetting';
     const gapKind: GapKind = scoredNow ? 'score' : s.possession !== off || s.phase !== 'scrimmage' ? 'change' : 'huddle';
@@ -494,6 +526,20 @@ export function simulateGame(o: GameOptions): GameRecord {
     if (r2.events.includes('twoMinuteWarning')) marker('twoMinute', 'Two-minute warning.');
     // NFL 4-8-2: a period may be extended by an untimed down (an accepted defensive foul, offsetting fouls) at the end of a half.
     if (expired) { const e = endOfPlay(s, true, fouls); if (e.untimedDown) { s = e; return; } endPeriodIfDue(); }
+  };
+
+  /** Roll injuries for everyone on the field (exposure, durability, fatigue); the marker follows the play's record. Returns the hurt teams. */
+  const hurt = (r: PlayResult, sideOf: (a: Actor) => Side, scrimmage = false): Set<Side> => {
+    const sides = new Set<Side>(), pos = new Map([...T.home.players, ...T.away.players].map(p => [p.id, p.position]));
+    for (const { actor, weight } of exposures(r)) {
+      if (!injRng.chance(injuryChance(actor, weight, { tags: [...cond] }, { preseason: o.preseason }))) continue;
+      const side = sideOf(actor), { severity, part } = rollSeverity(injRng), name = names.get(actor.playerId) ?? actor.playerId;
+      injuries.push({ playerId: actor.playerId, side, name, part, severity, playIndex: plays.length });
+      outUntil.set(actor.playerId, severity.kind === 'plays' ? scrimmageSnaps + (scrimmage ? 1 : 0) + severity.plays : Infinity);
+      pendingInjury.push(`Injury: ${name} (${pos.get(actor.playerId)}, ${teamName(side)}), ${part}: ${severityText(severity)}.`);
+      sides.add(side);
+    }
+    return sides;
   };
 
   const tally = (r: PlayResult, off: Side, def: Side) => {
@@ -531,7 +577,7 @@ export function simulateGame(o: GameOptions): GameRecord {
   for (const p of plays) { p.startT = Math.round(t * 1000) / 1000; t += p.duration + p.gap.seconds; }
   const out: GameRecord = {
     format: 2, engineVersion: ENGINE_VERSION, seed: o.seed, league: { seed: o.league.seed, teamCount: o.league.teams.length }, home: meta(T.home), away: meta(T.away),
-    plays, final: { ...s.score }, usage, box, site: { ...T.home.home }, weather,
+    plays, final: { ...s.score }, usage, box, injuries, site: { ...T.home.home }, weather,
     decisions: decisions.map(d => ({ t: plays[Math.min(d.at, plays.length - 1)]?.startT ?? 0, side: d.side, kind: d.kind, note: d.note })),
   };
   return out;
