@@ -6,6 +6,7 @@ import { scoutFromCoach, type OpponentScout, type UsageSummary } from '../books/
 import { LIBRARY } from '../playbook/library/index.js';
 import type { Library, Personnel } from '../playbook/schema.js';
 import { simulateGame, type GameRecord } from './game.js';
+import type { Injury } from './injury.js';
 
 /** A test schedule by the circle method: every team once a week, no rematch within n − 1 weeks (real scheduling is project 2). */
 export function pairings(teamIds: string[], week: number): [home: string, away: string][] {
@@ -43,14 +44,17 @@ export function scoutFromUsage(usage: UsageSummary, lib: Library, prior: Opponen
 }
 
 export interface SeasonRecord { teamId: string; w: number; l: number; t: number; pf: number; pa: number }
-export interface SeasonResult { records: SeasonRecord[]; changes: PlaybookChange[]; plans: Record<string, GamePlan[]> }
+export interface SeasonResult { records: SeasonRecord[]; changes: PlaybookChange[]; plans: Record<string, GamePlan[]>;
+  /** Every injury, with the player's team and the week (preseason weeks are 0, −1, …). */
+  injuries: (Injury & { teamId: string; week: number })[] }
 
 /**
  * Run a league week by week: each team builds its game plans against the week's opponent (scouted from its coordinators in week 1,
  * then from its calls so far), plays, folds the game's usage into its season totals, and updates its books (spec §11).
- * Yields to the event loop between games. `plans` holds each team's offensive game plan for every week.
+ * Yields to the event loop between games. `plans` holds each team's offensive game plan for every week. Injuries carry week to week
+ * (out N weeks misses the next N games); `preseasonWeeks` are played first (fewer injuries, August weather), out of the standings.
  */
-export async function runSeason(i: { league: League; weeks: number; seed: number; onGame?: (g: GameRecord, week: number) => void; lib?: Library }): Promise<SeasonResult> {
+export async function runSeason(i: { league: League; weeks: number; seed: number; onGame?: (g: GameRecord, week: number) => void; lib?: Library; preseasonWeeks?: number }): Promise<SeasonResult> {
   const lib = i.lib ?? LIBRARY, L = i.league, ids = L.teams.map(t => t.id), team = (id: string) => L.teams.find(t => t.id === id)!;
   const coach = (t: Team, r: 'OC' | 'DC') => L.coaches.find(c => c.id === t.coachIds[r])! as Coach;
   const books = new Map<string, { offense: Playbook; defense: Playbook }>(L.teams.map(t => [t.id, { offense: generatePlaybook(coach(t, 'OC'), 'offense', lib), defense: generatePlaybook(coach(t, 'DC'), 'defense', lib) }]));
@@ -59,6 +63,26 @@ export async function runSeason(i: { league: League; weeks: number; seed: number
   const records = new Map<string, SeasonRecord>(ids.map(id => [id, { teamId: id, w: 0, l: 0, t: 0, pf: 0, pa: 0 }]));
   const plans: Record<string, GamePlan[]> = Object.fromEntries(ids.map(id => [id, []]));
   const changes: PlaybookChange[] = [];
+  const injuries: SeasonResult['injuries'] = [], weeksLeft = new Map<string, number>();
+  const out = () => [...weeksLeft].filter(([, n]) => n > 0).map(([id]) => id);
+  /** After a week: everyone already out heals a week, then this week's injuries are added (so out N weeks misses the next N games). */
+  const heal = (week: number, games: GameRecord[], teams: [string, string][]) => {
+    for (const [id, n] of weeksLeft) weeksLeft.set(id, n - 1);
+    games.forEach((g, k) => { for (const x of g.injuries) {
+      injuries.push({ ...x, teamId: teams[k][x.side === 'home' ? 0 : 1], week });
+      if (x.severity.kind === 'weeks' || x.severity.kind === 'season') weeksLeft.set(x.playerId, x.severity.kind === 'weeks' ? x.severity.weeks : 99);
+    } });
+  };
+  const pre = i.preseasonWeeks ?? 0;
+  for (let p = 1; p <= pre; p++) {
+    const week = p - pre, games: GameRecord[] = [], teams = pairings(ids, ids.length - p);   // other pairings than the opening weeks
+    for (const [k, [h, a]] of teams.entries()) {
+      const g = simulateGame({ league: L, homeId: h, awayId: a, seed: i.seed * 100003 + (60 + p) * 101 + k, preseason: true, unavailable: out() });
+      i.onGame?.(g, week); games.push(g);
+      await new Promise<void>(r => setImmediate(r));
+    }
+    heal(week, games, teams);
+  }
 
   const scoutOf = (opp: Team, week: number) => { const prior = scoutFromCoach(coach(opp, 'OC'), coach(opp, 'DC')); return week === 1 ? prior : scoutFromUsage(totals.get(opp.id)!, lib, prior); };
   const planFor = (t: Team, opp: Team, week: number) => {
@@ -71,20 +95,22 @@ export async function runSeason(i: { league: League; weeks: number; seed: number
   const fold = (id: string, u: UsageSummary) => { const tot = totals.get(id)!; for (const [k, v] of Object.entries(u)) { const x = tot[k] ?? { calls: 0, successes: 0 }; tot[k] = { calls: x.calls + v.calls, successes: x.successes + v.successes }; } };
 
   for (let week = 1; week <= i.weeks; week++) {
-    for (const [k, [h, a]] of pairings(ids, week).entries()) {
+    const teams = pairings(ids, week), games: GameRecord[] = [], unavailable = out();
+    for (const [k, [h, a]] of teams.entries()) {
       const H = team(h), A = team(a);
-      const g = simulateGame({ league: L, homeId: h, awayId: a, seed: i.seed * 100003 + week * 101 + k, plans: { home: planFor(H, A, week), away: planFor(A, H, week) }, scouts: { home: scoutOf(A, week), away: scoutOf(H, week) }, week });
-      i.onGame?.(g, week);
+      const g = simulateGame({ unavailable, league: L, homeId: h, awayId: a, seed: i.seed * 100003 + week * 101 + k, plans: { home: planFor(H, A, week), away: planFor(A, H, week) }, scouts: { home: scoutOf(A, week), away: scoutOf(H, week) }, week });
+      i.onGame?.(g, week); games.push(g);
       const rh = records.get(h)!, ra = records.get(a)!, f = g.final;
       rh.pf += f.home; rh.pa += f.away; ra.pf += f.away; ra.pa += f.home;
       if (f.home > f.away) { rh.w++; ra.l++; } else if (f.away > f.home) { ra.w++; rh.l++; } else { rh.t++; ra.t++; }
       fold(h, g.usage.home); fold(a, g.usage.away);
       await new Promise<void>(r => setImmediate(r));
     }
+    heal(week, games, teams);
     for (const t of L.teams) for (const side of ['offense', 'defense'] as const) {
       const b = books.get(t.id)!, u = weeklyPlaybookUpdate({ book: b[side], coach: coach(t, side === 'offense' ? 'OC' : 'DC'), team: t, usage: totals.get(t.id)!, lib, season: 1, week });
       b[side] = u.book; if (u.change) changes.push(u.change);
     }
   }
-  return { records: [...records.values()], changes, plans };
+  return { records: [...records.values()], changes, plans, injuries };
 }
