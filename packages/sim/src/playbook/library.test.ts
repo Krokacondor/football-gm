@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import { alignOffense } from './align.js';
 import { resolveRoles } from './library/build.js';
 import { LIBRARY } from './library/index.js';
-import { mirrorFormation, validateLibrary } from './schema.js';
+import { mirrorFormation, slotRole as slotRoleOf, validateLibrary } from './schema.js';
+import { PASS_CONCEPTS } from './library/pass.js';
 import { DEF_SITUATIONS, OFF_SITUATIONS, personnelAnswer, situationOf } from './situations.js';
 import { frontOf } from './core.js';
 
@@ -43,3 +44,27 @@ test('every front is in 8+ calls, every defensive situation has 20+, every perso
   for (const a of ['heavy', 'regular', 'light'] as const) expect(D.filter(d => personnelAnswer(frontOf(LIBRARY, d)).includes(a)).length, a).toBeGreaterThanOrEqual(40);
 });
 test('the full library validates', () => { expect(validateLibrary(LIBRARY)).toEqual([]); });
+test('a back with a route is in the first four reads (plan E: checkdowns are read, not decoys)', () => {
+  for (const p of LIBRARY.offense.filter(x => x.kind === 'pass')) for (const slot of ['RB', 'FB']) {
+    if (p.routes?.[slot]) { expect(p.reads, `${p.id} ${slot}`).toContain(slot); expect(p.reads!.indexOf(slot), `${p.id} ${slot} is a checkdown, not a fifth look`).toBeLessThanOrEqual(3); }
+  }
+});
+test('a tight end is the first read only when the concept is written for him or no wide receiver follows (plan E)', () => {
+  const TE_CONCEPTS = new Set(PASS_CONCEPTS.filter(c => c.reads[0] === 'TE' || c.reads[0] === 'TE2').map(c => c.id));
+  for (const p of LIBRARY.offense.filter(x => x.kind === 'pass' && x.reads && x.reads.length > 1 && !x.screen)) {
+    const first = p.reads![0], second = p.reads![1];
+    const isTe = (s: string) => slotRoleOf(s) === 'TE', isWr = (s: string) => slotRoleOf(s) === 'WR';
+    if (isTe(first) && isWr(second)) expect(TE_CONCEPTS.has(p.conceptId!), p.id).toBe(true);
+  }
+});
+test('wide-receiver screens go to wide receivers (plan E: no bubble screens to a tight end)', () => {
+  for (const p of LIBRARY.offense.filter(x => x.screen?.kind === 'wr')) expect(slotRoleOf(p.screen!.target), p.id).toBe('WR');
+});
+test('a tight end outside the first two reads stays in to protect when three other receivers run routes (plan E)', () => {
+  const TE_CONCEPTS = new Set(PASS_CONCEPTS.filter(c => c.reads[0] === 'TE' || c.reads[0] === 'TE2' || c.reads[1] === 'TE' || c.reads[1] === 'TE2').map(c => c.id));
+  for (const p of LIBRARY.offense.filter(x => x.kind === 'pass' && !x.screen && x.family !== 'vertical' && !TE_CONCEPTS.has(x.conceptId!))) {
+    const others = Object.keys(p.routes ?? {}).filter(s => slotRoleOf(s) !== 'TE').length;
+    for (const te of Object.keys(p.routes ?? {}).filter(s => slotRoleOf(s) === 'TE'))
+      if (others >= 3) { const i = p.reads!.indexOf(te); expect(i >= 0 && i <= 1, `${p.id} ${te} at read ${i}`).toBe(true); }
+  }
+});

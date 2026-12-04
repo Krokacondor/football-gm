@@ -36,6 +36,8 @@ export function defenseTaste(c: Coach): DefenseTaste {
 const HEAVY = ['13', '21', '22', '23'], LIGHT = ['10', '01', '00'], ZONE = ['insideZone', 'outsideZone', 'duo', 'toss', 'draw', 'qbDraw'], GAP = ['power', 'counter', 'trap', 'iso', 'dive', 'sneak'];
 const MOTION = ['bunch', 'trips'];
 
+/** Log-weight every coordinator adds to running-back screens: most NFL screens go to backs (plan E). */
+export const RB_SCREEN_LEAN = 0.3;
 /** How much a coordinator likes a play or call: a weighted sum of their hidden tastes. */
 export function tasteScore(play: OffensePlay | DefenseCall, taste: OffenseTaste | DefenseTaste, lib: Library): number {
   if ('formationId' in play) {
@@ -45,6 +47,7 @@ export function tasteScore(play: OffensePlay | DefenseCall, taste: OffenseTaste 
     if (fam === 'quick') s += t.quick * 0.6;
     if (fam === 'playAction') s += t.playAction * 0.8;
     if (fam === 'screen') s += t.screen * 0.6;
+    if (play.screen?.kind === 'rb') s += RB_SCREEN_LEAN;   // the back is the staple screen target (plan E)
     s += (f.under ? 1 : -1) * t.under * 0.4;
     if (HEAVY.includes(f.personnel)) s += t.heavy * 0.6;
     if (LIGHT.includes(f.personnel)) s += t.spread * 0.6;

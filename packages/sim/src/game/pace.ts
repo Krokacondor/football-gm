@@ -11,8 +11,8 @@ export const MATCHUP_SECONDS = 4;
 export function gapSeconds(kind: GapKind, travel: number): number {
   switch (kind) {
     case 'huddle': return 1.5;
-    case 'hurry': return Math.min(10, Math.max(0, travel) / 6 + 0.5);
-    case 'spike': return Math.min(10, Math.max(0, travel) / 8 + 0.4);
+    case 'hurry': return Math.min(14, Math.max(0, travel) / 6 + 0.5);
+    case 'spike': return Math.min(14, Math.max(0, travel) / 8 + 0.4);
     case 'kneel': return 0.8;
     case 'timeout': case 'twoMinute': case 'change': return 1.5;
     case 'score': case 'quarter': return 2;

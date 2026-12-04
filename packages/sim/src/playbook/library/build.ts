@@ -49,9 +49,29 @@ export function passPlay(c: PassConcept, f: Formation): OffensePlay | null {
   }
   const reads: string[] = [];
   for (const role of c.reads) { const slot = roles[role]; if (!slot || !routes[slot]) return null; reads.push(slot); }
+  // A concept's primary is written for a receiver: when the formation puts a tight end in that receiver role and a wide receiver
+  // is the next look, the wide receiver becomes the primary. Concepts written for the tight end (role TE) keep him first (plan E).
+  if (c.reads[0] !== 'TE' && c.reads[0] !== 'TE2' && reads.length > 1 && slotRole(reads[0]) === 'TE' && slotRole(reads[1]) === 'WR') [reads[0], reads[1]] = [reads[1], reads[0]];
+  // A tight end who is not one of the first two looks stays in to protect when three other receivers run routes (NFL tight ends
+  // run routes on about 70% of their pass snaps). Screens, vertical concepts (his seam is the concept) and concepts written for him keep his route (plan E).
+  const teConcept = ['TE', 'TE2'].includes(c.reads[0]) || ['TE', 'TE2'].includes(c.reads[1] ?? '');
+  if (!c.screen && !teConcept && c.family !== 'vertical' && Object.keys(routes).filter(s => slotRole(s) !== 'TE').length >= 3)
+    for (const te of Object.keys(routes).filter(s => slotRole(s) === 'TE')) {
+      const i = reads.indexOf(te);
+      if (i < 0 || i > 1) { delete routes[te]; if (i >= 0) reads.splice(i, 1); }
+    }
+  // A back with a route is the last look of every progression: a checkdown nobody reads is only a decoy (plan E).
+  // It comes no later than the fourth look: two or three receivers, then the checkdown.
+  for (const slot of ['RB', 'FB']) {
+    if (!routes[slot]) continue;
+    const i = reads.indexOf(slot); if (i >= 0 && i <= 3) continue;
+    if (i >= 0) reads.splice(i, 1);
+    reads.splice(Math.min(3, reads.length), 0, slot);
+  }
   if (Object.keys(routes).length < 2) return null;
   const screen = c.screen ? { target: roles[c.screen.role]!, kind: c.screen.kind, release: c.screen.release ?? (c.screen.kind === 'wr' ? 0 : 0.9) } : undefined;
   if (c.screen && !screen?.target) return null;
+  if (c.screen?.kind === 'wr' && slotRole(screen!.target) !== 'WR') return null;   // a bubble or tunnel needs a wide receiver (plan E)
   const p: OffensePlay = { id: `${f.id}/${c.id}`, name: `${f.name}, ${c.name}`, formationId: f.id, kind: 'pass', routes, reads, protection: c.protection ?? 'slide',
     dropSteps: f.under ? c.dropSteps : 0, tags: [...c.tags], conceptId: c.id, family: c.family, personnel: f.personnel, beats: [...c.beats], fits: [] };
   if (c.playAction) p.playAction = { ...c.playAction };

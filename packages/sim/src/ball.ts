@@ -10,19 +10,23 @@ import { effective, type RatingCtx, type Wind } from './ratings.js';
 
 export const ballSpeed = (qb: Actor, ctx: RatingCtx) => 17 + effective(qb, 'armStrength', ctx) * 0.06;
 
+/** Scatter (plan E): yd per yd of distance, scaled by accuracy so a 10-point accuracy gap moves placement clearly. */
+export const SCATTER_SLOPE = 0.0214, SCATTER_ACC_BASE = 3.6, SCATTER_ACC_SLOPE = 3.5;
 /** Where a throw lands relative to the aim point. Accuracy rating by depth; pressure multiplies the scatter. */
 export function throwScatter(rng: Rng, qb: Actor, distance: number, hurried: number, tags: readonly SituationTag[], onRun = false, wind?: Wind): { dx: number; dy: number } {
   const key = distance < 10 ? 'shortAccuracy' : distance < 20 ? 'mediumAccuracy' : 'deepAccuracy';
   const ctx = { tags: [...tags, distance >= 20 ? 'deepPass' as const : 'shortPass' as const] };
   const acc = onRun ? 0.5 * effective(qb, key, ctx) + 0.5 * effective(qb, 'throwOnRun', ctx) : effective(qb, key, ctx);
   const gust = wind ? Math.hypot(wind.along, wind.across) : 0;
-  const sigma = distance * 0.021 * (1.9 - acc / 100) * hurried * (1 + gust / (distance >= 20 ? 40 : 100));
+  const sigma = distance * SCATTER_SLOPE * (SCATTER_ACC_BASE - SCATTER_ACC_SLOPE * acc / 100) * hurried * (1 + gust / (distance >= 20 ? 40 : 100));
   return { dx: rng.normal(0, sigma), dy: rng.normal(0, sigma) };
 }
 
+/** Within this distance (yd) of the receiver a ball is fully catchable; beyond it the chance falls to 0 at 1.6 yd (plan E: placement matters). */
+export const REACH_CLEAN = 0.6;
 /** Chance the receiver secures the ball: reach (0 beyond 1.6 yd), hands, and a defender contesting at the catch point. */
 export function catchChance(rec: Actor, recDist: number, def: Actor | undefined, defDist: number, ctx: RatingCtx): number {
-  const reach = clamp(1 - (recDist - 0.6) / 1.0, 0, 1);
+  const reach = clamp(1 - (recDist - REACH_CLEAN) / (1.6 - REACH_CLEAN), 0, 1);
   if (reach === 0) return 0;
   const contest = def ? clamp((1.9 - defDist) / 1.6, 0, 1) : 0;
   const hands = contest > 0.3 ? 0.5 * effective(rec, 'hands', ctx) + 0.5 * effective(rec, 'contestedCatch', ctx) : effective(rec, 'hands', ctx);
@@ -38,6 +42,8 @@ export function launch(w: World, qb: Actor, toX: number, toY: number, T: number,
   w.events.push({ t: w.t, kind: target ? 'throw' : 'throwaway', actor: target?.id });
 }
 
+/** Interception contest (plan E): a defender within reach of the ball and about as close to it as the receiver (within PICK_EVEN yd) picks it off at PICK_BASE × ballSkills/70. */
+export const PICK_REACH = 1.0, PICK_BASE = 0.28, PICK_EVEN = 0.6;
 export function resolveCatch(w: World): void {
   const f = w.ball.flight!, rec = f.target ? w.byId.get(f.target) : undefined;
   w.ball.flight = undefined;
@@ -47,7 +53,7 @@ export function resolveCatch(w: World): void {
   const defs = w.actors.filter(a => a.side === 'D').map(d => ({ d, L: Math.hypot(d.x - f.toX, d.y - f.toY) })).sort((a, b) => a.L - b.L);
   const near = defs[0];
   const p = catchChance(rec, recDist, near?.d, near?.L ?? 99, { tags });
-  const pickP = near && near.L < 1 && near.L < recDist - 0.2 ? 0.28 * (effective(near.d, 'ballSkills', { tags }) / 70) : 0;
+  const pickP = near && near.L < PICK_REACH && near.L < recDist + PICK_EVEN ? PICK_BASE * (effective(near.d, 'ballSkills', { tags }) / 70) : 0;
   const pick = w.rng.chance(pickP), caught = !pick && w.rng.chance(p);
   const contested = (near?.L ?? 99) < 1.9;
   if (contested && !pick) {

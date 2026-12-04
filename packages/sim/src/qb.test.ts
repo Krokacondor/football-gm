@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { createRng } from '@fgm/core';
 import { catchChance, throwScatter } from './ball.js';
-import { evaluateThrow, perceivedOpen, readDuration, releaseDelay } from './brains/qb.js';
+import { checkdownIndex, evaluateThrow, perceivedOpen, readDuration, releaseDelay } from './brains/qb.js';
 import { miniWorld, runFor } from './engine.js';
 import { setupPlay } from './setup.js';
 import { actorWith, alignedWorld } from './testkit.js';
@@ -52,4 +52,10 @@ test('a normal pass play produces a throw and a resolved catch or incompletion',
   for (let s = 1; s <= 30; s++) { const w = alignedWorld('slantflat-2x2', 'c3-sky', { seed: s }); setupPlay(w); runFor(w, 7);
     if (w.events.some(e => ['catch', 'incomplete', 'interception', 'throwaway'].includes(e.kind))) resolved++; }
   expect(resolved).toBeGreaterThanOrEqual(25);
+});
+test('feeling the rush, the QB looks to his checkdown back next (plan E)', () => {
+  expect(checkdownIndex(['H', 'Y', 'X', 'RB'], 0)).toBe(3);
+  expect(checkdownIndex(['H', 'Y', 'FB', 'X'], 1)).toBe(2);
+  expect(checkdownIndex(['H', 'RB', 'X'], 2)).toBeUndefined();   // already past him
+  expect(checkdownIndex(['H', 'Y', 'X'], 0)).toBeUndefined();     // no back in the progression
 });

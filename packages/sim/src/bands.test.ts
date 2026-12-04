@@ -1,4 +1,8 @@
 import { expect, test } from 'vitest';
+import type { Team } from '@fgm/people';
+import { LIBRARY } from './playbook/library/index.js';
+import type { PlayResult } from './play.js';
+import { runOn, sims } from './testkit.js';
 import { playStats, type StatsSummary } from './stats.js';
 
 // Smoke bands for plan B. Several are wider than the plan's first draft because after-catch breakaways are still
@@ -26,6 +30,11 @@ test('protection (plan E): on core plays, sacks under 4% of dropbacks and throwa
 test('run game (plan E): on core plays, 4.5–7.0 yards per carry, stuffs 7–20%, 20+ yard runs under 5%', () => {
   for (const x of [s, s2]) { expect(x.rush.ypc).toBeGreaterThan(4.5); expect(x.rush.ypc).toBeLessThan(7.0); expect(x.rush.stuffRate).toBeGreaterThan(0.07); expect(x.rush.stuffRate).toBeLessThan(0.2); expect(x.rush.long20Rate).toBeLessThan(0.05); }
 });
+// Ruling (plan E Task 6): isolated core passes on 1st-and-10 measure 63–65% completion, 8.4–8.9 yd/att and 2.9–3.5% interceptions
+// (no game context: no third-and-long, no clock, plan B's 8-play library); games sit at 64.6%, 6.7 and 2.5% and are gated in lab.
+test('passing (plan E): on core plays, completion 60–69%, 7.5–10 yd/att, interceptions 1.5–4.2%', () => {
+  for (const x of [s, s2]) { expect(x.pass.compRate).toBeGreaterThan(0.6); expect(x.pass.compRate).toBeLessThan(0.69); expect(x.pass.ypa).toBeGreaterThan(7.5); expect(x.pass.ypa).toBeLessThan(10); expect(x.pass.intRate).toBeGreaterThan(0.015); expect(x.pass.intRate).toBeLessThan(0.042); }
+});
 test('targets spread: no slot gets more than 80% of targets on a pass play with 4+ routes (no checkdown monopoly)', () => {
   for (const [play, shares] of Object.entries(s.targets)) for (const [slot, share] of Object.entries(shares)) expect(share, `${play} ${slot}`).toBeLessThanOrEqual(0.8);
   for (const x of [s, s2]) expect(Math.max(...Object.values(x.targets['verts-2x2'] ?? {}).concat(0))).toBeLessThan(0.6);
@@ -33,9 +42,19 @@ test('targets spread: no slot gets more than 80% of targets on a pass play with 
 test('touchdowns of 40+ yards are under 4% of plays; plays rarely hit the 12 s cap', () => {
   expect(s.long40TdRate).toBeLessThan(0.04); expect(s.timeoutRate).toBeLessThan(0.01);
 });
-test('ratings matter: a +12 offensive line gives up fewer sacks and gains more per carry', async () => {
-  const boosted = await playStats(1500, 2, t => ({ ...t, players: t.players.map(p => ['OT', 'OG', 'C'].includes(p.position)
-    ? { ...p, ratings: Object.fromEntries(Object.entries(p.ratings).map(([k, v]) => [k, Math.min(99, v + 12)])) as typeof p.ratings } : p) }));
-  const plain = await playStats(1500, 2);
-  expect(boosted.pass.sackRate).toBeLessThan(plain.pass.sackRate); expect(boosted.rush.ypc).toBeGreaterThan(plain.rush.ypc);
+// Ruling (plan E Task 6): on plan B's core plays the ball is out (~2.1 s) before any block can be lost, so ±12 lines give identical
+// pressure there. Protection is measured on a five-step dropback (dagger vs a four-man rush) instead; games are checked by the
+// lab sensitivity gate (+10 pass blocking: sacks −8.5%, 2.7 SE). Yards per carry still compares a +12 line with a plain one.
+const olBy = (d: number) => (t: Team): Team => ({ ...t, players: t.players.map(p => ['OT', 'OG', 'C'].includes(p.position)
+  ? { ...p, ratings: Object.fromEntries(Object.entries(p.ratings).map(([k, v]) => [k, Math.max(1, Math.min(99, v + d))])) as typeof p.ratings } : p) });
+test('ratings matter: a +12 offensive line loses fewer blocks and allows less pressure on a five-step drop than a −12 line', async () => {
+  const run = async (d: number) => sims(300, s => runOn(LIBRARY, 'sb-twins/dagger-2', '43-over/c3', s, { tweak: olBy(d) }));
+  const lost = (rs: PlayResult[]) => rs.flatMap(r => r.checks.filter(c => c.kind === 'passBlock' && !c.ok)).length / rs.length;
+  const pressure = (rs: PlayResult[]) => rs.filter(r => r.outcome.stats.sack || r.outcome.end === 'throwaway' || r.events.some(e => e.kind === 'scramble')).length / rs.length;
+  const good = await run(12), bad = await run(-12);
+  expect(lost(good)).toBeLessThan(lost(bad) * 0.5); expect(pressure(good)).toBeLessThan(pressure(bad));
+}, 300000);
+test('ratings matter: a +12 offensive line gains more per carry', async () => {
+  const boosted = await playStats(1500, 2, olBy(12)), plain = await playStats(1500, 2);
+  expect(boosted.rush.ypc).toBeGreaterThan(plain.rush.ypc);
 }, 600000);

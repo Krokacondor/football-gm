@@ -14,7 +14,7 @@ type Tags = readonly SituationTag[];
 /** Blocker's edge in the near-ball shed check (plan E). */
 export const RUN_HOLD_NEAR = 12, STALK_HOLD_NEAR = -4;
 export const RUN_DRIVE_BASE = 1.3, RUN_SHED_BASE = 1.5, RUN_SHED_SLOPE = 0.03;
-export const PASS_HOLD_BASE = 4.0, PASS_HOLD_SLOPE = 0.045, PASS_HOLD_HELP = 1.1, PASS_BLOCK_NOISE = 10;
+export const PASS_HOLD_BASE = 5.0, PASS_HOLD_SLOPE = 0.075, PASS_HOLD_HELP = 1.1, PASS_BLOCK_NOISE = 10;
 export function passBlockOutcome(rng: Rng, blocker: Actor, rusher: Actor, help: boolean, tags: Tags) {
   const bt = { tags: [...tags, 'passPro' as const] }, rt = { tags: [...tags, 'passRush' as const] };
   const power = effective(rusher, 'powerRush', rt) >= effective(rusher, 'finesseRush', rt);

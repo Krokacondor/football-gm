@@ -45,7 +45,9 @@ export function evaluateThrow(w: World, qb: Actor, r: Actor): ThrowEval {
 }
 
 /** `mul`: how much the pre-snap read sharpened (< 1) or clouded (> 1) his eyes. */
-export const perceivedOpen = (rng: Rng, e: ThrowEval, qb: Actor, ctx: RatingCtx, mul = 1) => e.open + rng.normal(0, 2.1 * (1 - effective(qb, 'fieldVision', ctx) / 110) * mul);
+/** How far off (yd, before field vision) a QB's read of a receiver's openness can be (plan E: was 2.1). */
+export const READ_NOISE = 3.0;
+export const perceivedOpen = (rng: Rng, e: ThrowEval, qb: Actor, ctx: RatingCtx, mul = 1) => e.open + rng.normal(0, READ_NOISE * (1 - effective(qb, 'fieldVision', ctx) / 110) * mul);
 
 /** Widest running lane ahead of the quarterback. */
 export function laneAhead(w: World, qb: Actor): { a: number; c: number } {
@@ -97,6 +99,16 @@ export function throwTo(w: World, qb: Actor, e: ThrowEval, hurried: number, ctx:
   w.shared.target = target.id;
 }
 
+/** How open (yd) a receiver must look before the QB lets it go, before depth, laps and pressure (plan E). */
+/** Under a felt rush the QB goes to his checkdown: the progression index of the back if he is still ahead in this lap (plan E). */
+export function checkdownIndex(reads: readonly string[], readI: number): number | undefined {
+  const n = reads.length; if (!n) return undefined;
+  const at = readI % n, i = reads.findIndex(s => s === 'RB' || s === 'FB');
+  return i > at ? readI - at + i : undefined;
+}
+/** Seconds after the snap of the QB's first look, by drop (plan E: NFL time to throw ≈ 2.8 s). */
+export const FIRST_READ = { quick: 1.1, gun: 2.0, three: 1.3, five: 2.0 };
+export const THROW_NEED_BASE = 1.2, THROW_NEED_DEPTH = -0.03;
 export const qbPass: Brain = (qb, w) => {
   if (w.ball.mode === 'snap') return;
   if (qb.mem.wrap !== undefined) { qb.mem.pendingTarget = undefined; return; }   // being sacked: no more decisions
@@ -106,7 +118,7 @@ export const qbPass: Brain = (qb, w) => {
   const m = qb.mem;
   const quick = play.tags.includes('quick');
   const pa = play.playAction, fakeT = pa ? (gun ? 0.55 : 0.7) : 0, fs = (w.shared.fakeSign as number) ?? 1;
-  if (m.nextRead === undefined) { m.nextRead = (quick ? 0.95 : gun ? 1.5 : play.dropSteps === 3 ? 1.0 : 1.55) + fakeT + ((w.shared.readMul as number ?? 1) - 1) * 0.5; m.readI = 0; m.felt = 0; m.lastLane = 0; m.waits = 0; m.fakeSign = fs; }
+  if (m.nextRead === undefined) { m.nextRead = (quick ? FIRST_READ.quick : gun ? FIRST_READ.gun : play.dropSteps === 3 ? FIRST_READ.three : FIRST_READ.five) + fakeT + ((w.shared.readMul as number ?? 1) - 1) * 0.5; m.readI = 0; m.felt = 0; m.lastLane = 0; m.waits = 0; m.fakeSign = fs; }
   // Play-action: ride the fake with the back, then set (or roll away from the fake on a boot; reads start once outside the box).
   if (pa && w.t < fakeT) { go(qb, w, gun ? qb.x : -3.2, w.losY + fs * (gun ? 0.3 : 0.5), { k: 0.6 }); return; }
   if (pa?.boot && !m.pendingTarget) {
@@ -138,7 +150,7 @@ export const qbPass: Brain = (qb, w) => {
     m[`felt_${hot.slot}`] = true;
     const p = clamp(0.35 + 0.006 * effective(qb, 'pocketPresence', ctx) - (hot.x < qb.x ? 0.25 : 0), 0.1, 0.97), ok = w.rng.chance(p);
     w.log.add({ kind: 'pressureFeel', actors: [qb.id, hot.id], inputs: { distance: Math.round(heat * 10) / 10 }, chance: p, ok, outcome: ok ? 'feels the rush coming' : 'does not see it' });
-    if (ok) { m.felt = 1; m.nextRead = Math.min(m.nextRead as number, w.t + 0.1); if (tryLane(w, qb, 'escaping pressure')) return; }
+    if (ok) { m.felt = 1; const ci = checkdownIndex(play.reads ?? [], m.readI as number); if (ci !== undefined) m.readI = ci; m.nextRead = Math.min(m.nextRead as number, w.t + 0.1); if (tryLane(w, qb, 'escaping pressure')) return; }
   }
   const reads = play.reads ?? [];
   if (w.t < (m.nextRead as number) || reads.length === 0) return;
@@ -149,7 +161,7 @@ export const qbPass: Brain = (qb, w) => {
   if (!ready && (m.waits as number) < (readI === 0 ? 5 : 3) && !m.felt) { m.waits = (m.waits as number) + 1; m.nextRead = w.t + 0.2; return; }
   m.waits = 0;
   const e = evaluateThrow(w, qb, r), see = perceivedOpen(w.rng, e, qb, ctx, w.shared.noiseMul as number ?? 1), dist = Math.hypot(e.x - qb.x, e.y - qb.y);
-  const need = 1.2 + Math.max(0, e.x - 8) * 0.09 - lap * 0.3 - (m.felt ? 0.7 : 0) - (heat < 2.5 ? 0.4 : 0);
+  const need = THROW_NEED_BASE + Math.max(0, e.x - 8) * THROW_NEED_DEPTH - lap * 0.3 - (m.felt ? 0.7 : 0) - (heat < 2.5 ? 0.4 : 0);
   const ok = ready && see > need && dist <= 48;
   w.log.add({ kind: 'read', actors: [qb.id, r.id], inputs: { seen: Math.round(Math.max(0, see) * 10) / 10, actual: Math.round(Math.max(0, e.open) * 10) / 10, need: Math.round(need * 10) / 10 },
     ok, outcome: !ready ? `${r.slot} not ready, moves on` : ok ? `sees ${r.slot} open, throws` : `${r.slot} covered, moves on` });

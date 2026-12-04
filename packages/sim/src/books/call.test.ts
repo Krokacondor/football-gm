@@ -9,6 +9,7 @@ import { callDefensePlan, callOffensePlan } from './call.js';
 import { buildGamePlan, type GamePlan } from './gameplan.js';
 import { generatePlaybook } from './playbook.js';
 import { reportFromCoach } from './opponent.js';
+import { tasteScore, type OffenseTaste } from './taste.js';
 
 vi.setConfig({ testTimeout: 60000 });
 const L = generateLeague(7, 16), OCs = L.teams.map(t => L.coaches.find(c => c.id === t.coachIds.OC)!), DCs = L.teams.map(t => L.coaches.find(c => c.id === t.coachIds.DC)!);
@@ -69,4 +70,9 @@ test('stopsBias tilts the defense', () => {
     for (let k = 0; k < 3000; k++) { const i = k % 16; if (callDefensePlan(r, DCs[i], plans[i].defense, situationOf({ down: 1, distance: 10, losX: 40 }), '11', LIBRARY, extra).family === 'pressure') n++; }
     return n / 3000; };
   expect(blitz({ blitzShift: 0.15 })).toBeGreaterThan(blitz({}) + 0.05);
+});
+test('running-back screens are the staple screen (plan E: most NFL screens go to backs)', () => {
+  const flat: OffenseTaste = { pass: 0, deep: 0, quick: 0, playAction: 0, screen: 0, under: 0, heavy: 0, spread: 0, zone: 0, gap: 0, motion: 0, concept: {} };
+  const rb = LIBRARY.offense.find(p => p.screen?.kind === 'rb')!, wr = LIBRARY.offense.find(p => p.screen?.kind === 'wr')!;   // a flat taste zeroes every formation term
+  expect(tasteScore(rb, flat, LIBRARY)).toBeGreaterThan(tasteScore(wr, flat, LIBRARY) + 0.2);
 });

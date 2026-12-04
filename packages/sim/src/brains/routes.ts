@@ -2,6 +2,7 @@ import type { Rng } from '@fgm/core';
 import type { SituationTag } from '@fgm/people';
 import type { Actor } from '../actors.js';
 import { clamp, opposed } from '../checks.js';
+import { HALF_WIDTH } from '../constants.js';
 import type { Brain, World } from '../engine.js';
 import { routePath } from '../playbook/routes.js';
 import { foulCheck } from '../game/penalties.js';
@@ -55,7 +56,8 @@ export const scrambleDrill: Brain = (self, w) => {
 
 export const routeRunner: Brain = (self, w) => {
   const flight = w.ball.flight;
-  if (w.ball.mode === 'air' && flight?.target === self.id) { go(self, w, flight.toX, flight.toY, { arrive: Math.hypot(self.x - flight.toX, self.y - flight.toY) < 0.6 }); return; }
+  // Chasing the ball: an overthrow toward the sideline is played from no more than a yard out of bounds (plan E).
+  if (w.ball.mode === 'air' && flight?.target === self.id) { const ty = clamp(flight.toY, -HALF_WIDTH, HALF_WIDTH); go(self, w, flight.toX, ty, { arrive: ty !== flight.toY || Math.hypot(self.x - flight.toX, self.y - ty) < 0.6 }); return; }
   if (w.scramble) { scrambleDrill(self, w); return; }
   if (w.carrier && w.carrier !== self && w.carrier !== qbOf(w)) { convoy(self, w); return; }
   const path = (w.shared.paths as Record<string, Pt[]> | undefined)?.[self.id];

@@ -44,6 +44,18 @@ export function sensitivityRow(id: string, base: CalResult, tw: CalResult): Sens
   return { id, label: spec.label, base: b, boosted: t, se, relChange: rel, pass: right && Math.abs(delta) >= 2 * se && Math.abs(rel) <= 0.5 };
 }
 
+/**
+ * Review Focus (plan E): with every QB1 of the tweaked teams out, their offense still runs — completion % falls by 2–10 points
+ * and they still score at least 13 points per game.
+ */
+export interface BackupQbCheck { compBase: number; compBackup: number; drop: number; points: number; pass: boolean }
+export function backupQbCheck(base: CalResult, tw: CalResult): BackupQbCheck {
+  const ps = pairs(base, tw, 'own'), sum = (k: 0 | 1, f: (l: TeamGameLine) => number) => ps.reduce((a, p) => a + f(p[k]), 0);
+  const compBase = (100 * sum(0, l => l.completions)) / Math.max(1, sum(0, l => l.attempts)), compBackup = (100 * sum(1, l => l.completions)) / Math.max(1, sum(1, l => l.attempts));
+  const drop = compBase - compBackup, points = sum(1, l => l.points) / Math.max(1, ps.length);
+  return { compBase, compBackup, drop, points, pass: drop >= 2 && drop <= 10 && points >= 13 };
+}
+
 /** Production of a starter by position: what a trait on him should move by no more than about 10% (spec §13). */
 export type ProductionClass = 'QB' | 'RB' | 'WR/TE' | 'front' | 'DB' | 'OL' | 'K' | 'P';
 export const classOf = (p: Position): ProductionClass => (p === 'QB' ? 'QB' : p === 'RB' || p === 'FB' ? 'RB' : p === 'WR' || p === 'TE' ? 'WR/TE'

@@ -1,4 +1,5 @@
 import { clamp, opposed } from '../checks.js';
+import { HALF_WIDTH } from '../constants.js';
 import { past, type Brain, type World } from '../engine.js';
 import type { Actor } from '../actors.js';
 import { effective } from '../ratings.js';
@@ -53,8 +54,9 @@ export function reactToBall(self: Actor, w: World, manDb: boolean): boolean {
   if (drivenByBlock(self, w)) return true;
   const f = w.ball.flight;
   if (w.ball.mode === 'air' && f && w.t > f.t0 + (self.mem.react as number ?? 0.25)) {
-    const L = Math.hypot(self.x - f.toX, self.y - f.toY);
-    go(self, w, f.toX, f.toY, { arrive: L < 1, k: L < 14 ? 1 : 0.6 }); return true;
+    // Breaking on the ball, but no more than a yard out of bounds (plan E).
+    const ty = clamp(f.toY, -HALF_WIDTH, HALF_WIDTH), L = Math.hypot(self.x - f.toX, self.y - ty);
+    go(self, w, f.toX, ty, { arrive: L < 1 || ty !== f.toY, k: L < 14 ? 1 : 0.6 }); return true;
   }
   if (w.t < (self.mem.biteUntil as number ?? 0) && !w.carrier) {
     go(self, w, 1.5, w.losY + ((w.shared.fakeAim as number) ?? 0), { k: 0.85, arrive: false }); return true;
