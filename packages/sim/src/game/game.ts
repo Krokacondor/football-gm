@@ -26,6 +26,7 @@ import { gapSeconds, type GapKind } from './pace.js';
 import { chooseAcceptance, deadBallFoul, enforce, kickFoulSpot, PENALTIES, preSnapFouls, type Flag } from './penalties.js';
 import { RULES } from './rules.js';
 import { applyScrimmage, applyTry, blockedKickKept, endOfPlay, kickingTeamRecovers, otCheck, returnTouchdown, safetyScored, startPossession, twoPointSituation, type DownFouls, type DownOutcome } from './score.js';
+import { addExtras, adjust, benchFor, extrasFor, type Hypothesis, type Obs } from './adjust.js';
 import { crowdNoise } from './crowd.js';
 import { exposures, injuryChance, injuryTimeout, rollSeverity, severityText, type Injury } from './injury.js';
 import { callTimeout, newGame, nextPeriod, other, runoff, stopReason, type GameState, type Side } from './state.js';
@@ -79,8 +80,8 @@ export function simulateGame(o: GameOptions): GameRecord {
   const injRng = createRng(o.seed).fork('injuries'), injuries: Injury[] = [], outUntil = new Map<string, number>(), pendingInjury: string[] = [];
   const excessTimeouts: Record<Side, number> = { home: 0, away: 0 };
   let scrimmageSnaps = 0;
-  const preset = new Set(o.unavailable ?? []);
-  const unavailable = (): ReadonlySet<string> => { const out = new Set(preset); for (const [id, until] of outUntil) if (until > scrimmageSnaps) out.add(id); return out; };
+  const preset = new Set(o.unavailable ?? []), benched = new Set<string>();
+  const unavailable = (): ReadonlySet<string> => { const out = new Set([...preset, ...benched]); for (const [id, until] of outUntil) if (until > scrimmageSnaps) out.add(id); return out; };
   const coach = (side: Side, role: 'HC' | 'OC' | 'DC') => o.league.coaches.find(c => c.id === T[side].coachIds[role])! as Coach;
   const plans = o.plans ?? { home: weekOnePlans(o.league, T.home, T.away, lib), away: weekOnePlans(o.league, T.away, T.home, lib) };
   const names = new Map([...T.home.players, ...T.away.players].map(p => [p.id, `${p.firstName} ${p.lastName}`]));
@@ -127,7 +128,7 @@ export function simulateGame(o: GameOptions): GameRecord {
   const note = (side: Side, kind: string, text: string) => decisions.push({ t: 0, at: plays.length, side, kind, note: text });
   windNote(s.possession);
   const teamName = (side: Side) => T[side].nickname;
-  const newDriveCheck = () => { if (s.phase === 'scrimmage' && s.possession !== lastPossession) { lastPossession = s.possession; drive++; losY = 0; for (const [k, v] of fatigue) fatigue.set(k, v * 0.6); } };
+  const newDriveCheck = () => { if (s.phase === 'scrimmage' && s.possession !== lastPossession) { lastPossession = s.possession; drive++; losY = 0; for (const [k, v] of fatigue) fatigue.set(k, v * 0.6); if (obs.length) review('drive'); } };
   // Players on the field tire. They get it back between series (×0.6) and at halftime (×0.25), so a starter rotated out sits the rest of the series.
   const addFatigue = (r: PlayResult) => {
     for (const [id, g] of Object.entries(r.fatigueGain)) fatigue.set(id, Math.min(1, (fatigue.get(id) ?? 0) + g));
@@ -162,6 +163,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     s = nextPeriod(s, { otReceiver });
     if (q === 2) for (const [k, v] of fatigue) fatigue.set(k, v * 0.25);   // halftime
     if (q === 2 || q === 4) { excessTimeouts.home = 0; excessTimeouts.away = 0; }
+    if (q === 2) halftimeReview();
     if (otReceiver) note(otReceiver, 'coinToss', `${teamName(otReceiver)} win the overtime coin toss and will receive.`);
     if (s.phase !== 'end') { period++; homeDir = period % 2 === 1 ? (-homeDir as 1 | -1) : period === 2 ? chooseGoal(other(s.kickoffTo), false) : rng.chance(0.5) ? 1 : -1; if (period === 2) windNote(other(s.kickoffTo)); }
     marker(s.phase === 'end' ? 'quarter' : q === 2 ? 'half' : 'quarter', s.phase === 'end' ? 'Final.' : q === 2 ? 'Halftime.' : q === 4 ? 'End of regulation: overtime.' : `End of the ${ordinal(q)} quarter.`);
@@ -407,8 +409,8 @@ export function simulateGame(o: GameOptions): GameRecord {
     const sit = situationOf({ down: s.down, distance: s.distance, losX, twoMinute: (s.quarter === 2 || s.quarter >= 4) && s.clock < RULES.twoMinute });
     const wp = winProbability(s, off), lean = o.lean?.[off] ?? null;
     const shift = (lean && isNeutral(sit, wp) ? leanShift(lean, coach(off, 'OC'), coach(off, 'HC')) : 0) + (garbageTime(s, off) ? -15 : 0);
-    const oc = callOffensePlan(rng, coach(off, 'OC'), plans[off].offense, sit, lib, losY, shift, weatherExtras);
-    const dc = callDefensePlan(rng, coach(def, 'DC'), plans[def].defense, sit, oc.play.personnel ?? '11', lib);
+    const oc = callOffensePlan(rng, coach(off, 'OC'), plans[off].offense, sit, lib, losY, shift, addExtras(weatherExtras, extrasFor(hyps[off].offense).offense));
+    const dc = callDefensePlan(rng, coach(def, 'DC'), plans[def].defense, sit, oc.play.personnel ?? '11', lib, extrasFor(hyps[def].defense).defense);
     // Pre-snap fouls: a false start or delay kills the play; offside rides along with it.
     const lineup = (side: Side, pers: string) => [...offenseLineup(T[side], pers as never, fatigue, unavailable()).entries()].map(([slot, p]) => makeActor(p, 'O', slot, 0, 0, 0));
     const defActors = T[def].players.filter(p => Object.values(T[def].depth.defense).some(ids => ids[0] === p.id)).map(p => makeActor(p, 'D', p.position, 0, 0, 0));
@@ -466,6 +468,8 @@ export function simulateGame(o: GameOptions): GameRecord {
     const play = input.play;
     const r = simulatePlay({ ...input, presnap });
     const injuredSides = hurt(r, a => (a.side === 'O' ? off : def), true);
+    obs.push({ offense: off, play: input.play, call, gain: r.outcome.yards, success: isSuccess(s.down, s.distance, r.outcome.yards), sack: r.outcome.end === 'sack', completion: !!r.outcome.stats.completion,
+      passYards: r.outcome.stats.passYards ?? 0, losers: [...new Set(r.checks.filter(c => c.kind === 'passBlock' && !c.ok).map(c => c.actors[0].slice(2)).filter(x => ['LT', 'LG', 'C', 'RG', 'RT'].includes(x)))] });
     scrimmageSnaps++;
     for (const a of r.actors) box.snaps[a.playerId] = (box.snaps[a.playerId] ?? 0) + 1;
     const tf = (tendency[def][play.formationId] ??= { run: 0, pass: 0, screen: 0 });
@@ -540,6 +544,28 @@ export function simulateGame(o: GameOptions): GameRecord {
       sides.add(side);
     }
     return sides;
+  };
+
+  // Coaches' adjustments (spec §11.4): observations per scrimmage play, hypotheses per team and unit, reviewed every change of possession and at halftime.
+  const adjRng = createRng(o.seed).fork('adjust'), obs: Obs[] = [];
+  let halfStart = 0;
+  const hyps: Record<Side, Record<'offense' | 'defense', Hypothesis[]>> = { home: { offense: [], defense: [] }, away: { offense: [], defense: [] } };
+  const review = (window: 'drive' | 'half') => {
+    for (const side of ['home', 'away'] as const) for (const unit of ['offense', 'defense'] as const) {
+      const role = unit === 'offense' ? 'OC' : 'DC', r = adjust(adjRng, obs.slice(halfStart), { side, unit, coach: coach(side, role), hc: coach(side, 'HC'), window, active: hyps[side][unit] });
+      hyps[side][unit] = r.active;
+      for (const h of r.added) note(side, 'adjustment', `${teamName(side)} ${role}: ${h.note}; adjusting${window === 'half' ? ' at halftime' : ''}.`);
+      for (const h of r.dropped) note(side, 'adjustment', `${teamName(side)} ${role}: no longer sees that ${h.note}.`);
+      for (const h of r.vetoed) note(side, 'adjustment', `${teamName(side)} head coach overrules the ${role}: ${h.note}, but no change.`);
+    }
+  };
+  const halftimeReview = () => {
+    review('half');
+    for (const side of ['home', 'away'] as const) {
+      const id = benchFor(obs.slice(halfStart), T[side], side, unavailable());
+      if (id) { benched.add(id); note(side, 'adjustment', `${teamName(side)} bench ${names.get(id)} (${Object.entries(T[side].depth.offense).find(([, ids]) => ids.includes(id))?.[0] ?? 'OL'}) for poor play.`); }
+    }
+    halfStart = obs.length;
   };
 
   const tally = (r: PlayResult, off: Side, def: Side) => {

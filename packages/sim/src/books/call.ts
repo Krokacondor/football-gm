@@ -41,17 +41,20 @@ export function callOffensePlan(rng: Rng, coach: Coach, plan: GamePlan, s: Situa
   return { play, flip };
 }
 
+/** In-game tilts on the defense's call (the coordinator's adjustments): more or less pressure and man, and calls built to stop what is hurting. */
+export interface DefenseExtras { blitzShift?: number; manShift?: number; stopsBias?: Partial<Record<NonNullable<DefenseCall['stops']>[number], number>> }
+
 const answerFor = (p: Personnel): 'heavy' | 'regular' | 'light' => (['13', '21', '22', '23'].includes(p) ? 'heavy' : ['11', '12'].includes(p) ? 'regular' : 'light');
 
 /** Call a defense from this week's plan: fit the situation and the offense's personnel, pressure and man at the coordinator's rates, weighted by taste. */
-export function callDefensePlan(rng: Rng, coach: Coach, plan: GamePlan, s: Situation, personnel: Personnel, lib: Library): DefenseCall {
+export function callDefensePlan(rng: Rng, coach: Coach, plan: GamePlan, s: Situation, personnel: Personnel, lib: Library, extra: DefenseExtras = {}): DefenseCall {
   const by = new Map(lib.defense.map(d => [d.id, d])), all = plan.playIds.map(id => by.get(id)!).filter(Boolean), ans = answerFor(personnel);
   const answers = (d: DefenseCall) => personnelAnswer(frontOf(lib, d)).includes(ans), fits = (d: DefenseCall, x: string) => d.fits?.includes(x as never) ?? false;
   const pool = firstNonEmpty(all.filter(d => fits(d, s.def) && answers(d)), all.filter(answers), all.filter(d => fits(d, s.def)), all.filter(d => fits(d, 'base')), all);
-  const p = coach.preferences, blitz = clamp((p.blitz / 250) * (s.down >= 3 && s.distance >= 7 ? 1.3 : 1), 0, 0.6);
+  const p = coach.preferences, blitz = clamp((p.blitz / 250) * (s.down >= 3 && s.distance >= 7 ? 1.3 : 1) + (extra.blitzShift ?? 0), 0, 0.6);
   const pressure = pool.filter(d => d.family === 'pressure'), cover = pool.filter(d => d.family !== 'pressure');
   let cands = rng.chance(blitz) ? firstNonEmpty(pressure, cover) : firstNonEmpty(cover, pressure);
-  if (cands === cover) { const man = cover.filter(d => d.tags.includes('man')), zone = cover.filter(d => !d.tags.includes('man')); cands = rng.chance(p.manShare * 0.5) ? firstNonEmpty(man, zone) : firstNonEmpty(zone, man); }
-  const taste = defenseTaste(coach);
-  return weighted(rng, cands, d => tasteScore(d, taste, lib));
+  if (cands === cover) { const man = cover.filter(d => d.tags.includes('man')), zone = cover.filter(d => !d.tags.includes('man')); cands = rng.chance(clamp(p.manShare * 0.5 + (extra.manShift ?? 0), 0, 1)) ? firstNonEmpty(man, zone) : firstNonEmpty(zone, man); }
+  const taste = defenseTaste(coach), bias = extra.stopsBias ?? {};
+  return weighted(rng, cands, d => tasteScore(d, taste, lib) + (d.stops ?? []).reduce((a, x) => a + (bias[x] ?? 0), 0));
 }

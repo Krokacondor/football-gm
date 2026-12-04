@@ -53,3 +53,20 @@ test('rain and wind lower the pass rate everywhere', () => {
   const d = share({}) - share({ alwaysShift: -9 });
   expect(d).toBeGreaterThanOrEqual(0.06); expect(d).toBeLessThanOrEqual(0.12);
 });
+
+test('familyBias tilts the call', () => {
+  const share = (bias: number) => { const r = createRng(8); let n = 0;
+    for (let k = 0; k < 3000; k++) { const i = k % 16; if (callOffensePlan(r, OCs[i], plans[i].offense, situationOf({ down: 1, distance: 10, losX: 40 }), LIBRARY, 0, 0, { familyBias: { quick: bias } }).play.family === 'quick') n++; }
+    return n / 3000; };
+  expect(share(1)).toBeGreaterThan(share(0) + 0.05);
+});
+test('stopsBias tilts the defense', () => {
+  const share = (extra: Parameters<typeof callDefensePlan>[6]) => { const r = createRng(9); let n = 0;
+    for (let k = 0; k < 3000; k++) { const i = k % 16; if ((callDefensePlan(r, DCs[i], plans[i].defense, situationOf({ down: 1, distance: 10, losX: 40 }), '11', LIBRARY, extra).stops ?? []).includes('run')) n++; }
+    return n / 3000; };
+  expect(share({ stopsBias: { run: 1 } })).toBeGreaterThan(share({}) + 0.05);
+  const blitz = (extra: Parameters<typeof callDefensePlan>[6]) => { const r = createRng(10); let n = 0;
+    for (let k = 0; k < 3000; k++) { const i = k % 16; if (callDefensePlan(r, DCs[i], plans[i].defense, situationOf({ down: 1, distance: 10, losX: 40 }), '11', LIBRARY, extra).family === 'pressure') n++; }
+    return n / 3000; };
+  expect(blitz({ blitzShift: 0.15 })).toBeGreaterThan(blitz({}) + 0.05);
+});

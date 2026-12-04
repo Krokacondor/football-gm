@@ -89,3 +89,12 @@ test('preseason games have fewer injuries', async () => {
     .reduce((n, g) => n + g.injuries.length, 0);
   expect(await count(true)).toBeLessThan(await count(false));
 });
+
+test('games log adjustments', async () => {
+  const gs = await sims(3, s => ({ s, g: simulateGame({ league: L, homeId: L.teams[s].id, awayId: L.teams[s + 8].id, seed: 800 + s }) }));
+  expect(gs.flatMap(({ g }) => g.decisions.filter(d => d.kind === 'adjustment')).length).toBeGreaterThan(0);
+  for (const { s, g } of gs) {
+    const H = L.teams[s], A = L.teams[s + 8], ids = { home: new Set(weekOnePlans(L, H, A, LIBRARY).offense.playIds), away: new Set(weekOnePlans(L, A, H, LIBRARY).offense.playIds) };
+    for (const p of g.plays) if (p.phase === 'scrimmage' && p.actors.length) expect(ids[p.offense].has(p.offenseCall.id)).toBe(true);
+  }
+});
