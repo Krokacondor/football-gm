@@ -31,7 +31,10 @@ export function setupPlay(w: World): void {
   w.ball = { mode: 'snap', x: w.byId.get('O:C')!.x + 0.4, y: w.losY, z: 0.5, holder: null };
   const front = w.shared.front as { slots: { slot: string; role: string }[] };
   const roleOf = (slot: string) => front.slots.find(s => s.slot === slot)?.role;
+  // The home rush gets off on the snap a beat sooner when the visitors can't hear their own cadence.
+  const crowd = (w.shared.crowd as number | undefined) ?? 0;
   for (const d of w.actors.filter(a => a.side === 'D')) {
+    if (crowd > 0) d.mem.getOff = 0.12 - 0.04 * crowd;
     const c = cover[d.slot];
     if (play.kind === 'run' && c?.kind === 'rush') w.brains.set(d.id, runFit);
     else if (play.kind === 'run' && (roleOf(d.slot) === 'LB' || roleOf(d.slot) === 'EDGE')) w.brains.set(d.id, lbFit);

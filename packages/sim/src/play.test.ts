@@ -89,3 +89,10 @@ test('fatigue builds, more for linemen and less with stamina', () => {
   const r = simulatePlay(base('iz-gun', 'c3-sky', 3));
   expect(Object.values(r.fatigueGain).every(v => v > 0 && v < 0.2)).toBe(true);
 });
+
+test('the home rush gets off faster against a road offense', async () => {
+  const { buildWorld } = await import('./play.js'), { setupPlay } = await import('./setup.js');
+  const getOff = (crowd?: number) => { const w = buildWorld({ ...base('dagger-trips', 'c3-sky', 5), crowd }); setupPlay(w); return w.actors.filter(a => a.side === 'D').map(a => a.mem.getOff as number | undefined); };
+  expect(getOff(1).every(g => g !== undefined && Math.abs(g - 0.08) < 1e-9)).toBe(true);
+  expect(getOff().every(g => g === undefined || Math.abs(g - 0.12) < 1e-9)).toBe(true);
+});

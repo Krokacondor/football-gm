@@ -53,15 +53,15 @@ export function foulCheck(w: World, foul: Foul, a: Actor, base: number, inputs: 
 }
 
 /** Fouls before the snap (false start, offside, delay of game), at most one; the play is not run after a dead-ball foul. */
-export function preSnapFouls(rng: Rng, offense: Actor[], defense: Actor[], ctx: RatingCtx & { road?: boolean; tempo?: boolean; losX: number }): Flag | null {
+export function preSnapFouls(rng: Rng, offense: Actor[], defense: Actor[], ctx: RatingCtx & { crowd?: number; tempo?: boolean; losX: number }): Flag | null {
   const flag = (foul: Foul, a: Actor): Flag => ({ foul, side: a.side, player: a.id, t: 0, spotX: ctx.losX });
   for (const a of offense) {
     const calm = (effective(a, 'discipline', ctx) + effective(a, 'composure', ctx)) / 2;
-    if (rng.chance(0.0011 * foulScale(calm) * (ctx.road ? 1.5 : 1))) return flag('falseStart', a);
+    if (rng.chance(0.0011 * foulScale(calm) * (1 + 0.8 * (ctx.crowd ?? 0)))) return flag('falseStart', a);
   }
   for (const a of defense) if (rng.chance(0.0007 * foulScale(effective(a, 'discipline', ctx)))) return flag('offside', a);
   const qb = offense.find(a => a.slot === 'QB');
-  if (qb && rng.chance(0.003 * foulScale(effective(qb, 'awareness', ctx)) * (ctx.tempo ? 2 : 1))) return flag('delay', qb);
+  if (qb && rng.chance(0.003 * foulScale(effective(qb, 'awareness', ctx)) * (1 + (ctx.crowd ?? 0)) * (ctx.tempo ? 2 : 1))) return flag('delay', qb);
   return null;
 }
 

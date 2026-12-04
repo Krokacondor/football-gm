@@ -1,9 +1,10 @@
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+import { makeActor, offenseLineup } from '../actors.js';
 import { createRng } from '@fgm/core';
 import { generateLeague, type Team } from '@fgm/people';
 import { LIBRARY } from '../playbook/library/index.js';
 import { frac, range, runOn, sims } from '../testkit.js';
-import { chooseAcceptance, deadBallFoul, enforce, kickFoulSpot, type Flag, type Foul } from './penalties.js';
+import { chooseAcceptance, deadBallFoul, enforce, kickFoulSpot, preSnapFouls, type Flag, type Foul } from './penalties.js';
 import type { DownOutcome } from './score.js';
 import { newGame, type GameState } from './state.js';
 
@@ -78,4 +79,12 @@ test('illegal motion costs 5 from the previous spot', () => {
   const o = enforce(s, { gain: 12, end: 'tackle', possessionChange: false }, [{ foul: 'illegalMotion', side: 'O', player: 'O:Z', t: 0, spotX: 28 }]);
   expect(o.accept).toMatchObject({ spot: 25, down: 2, distance: 11 });
   expect(o.decline).toMatchObject({ spot: 42, down: 1 });
+});
+
+describe('crowd noise', () => {
+  const T = L.teams[0], off = [...offenseLineup(T, '11', new Map()).entries()].map(([slot, p]) => makeActor(p, 'O', slot, 0, 0, 0));
+  const rate = (crowd: number, foul: Foul) => { const rng = createRng(5); let k = 0;
+    for (let n = 0; n < 200000; n++) if (preSnapFouls(rng, off, [], { tags: [], crowd, losX: 30 })?.foul === foul) k++; return k; };
+  test('crowd noise raises false starts', () => { const r = rate(1, 'falseStart') / rate(0, 'falseStart'); expect(r).toBeGreaterThanOrEqual(1.5); expect(r).toBeLessThanOrEqual(2.1); });
+  test('crowd noise raises delay of game', () => { const r = rate(1, 'delay') / rate(0, 'delay'); expect(r).toBeGreaterThanOrEqual(1.7); expect(r).toBeLessThanOrEqual(2.3); });
 });

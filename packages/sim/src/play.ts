@@ -31,6 +31,8 @@ export interface PlayInput {
   wind?: Wind;
   /** What was settled before the snap (motion, disguise, reads, audibles); replayed, never re-rolled. */
   presnap?: PreSnap;
+  /** Crowd noise against the offense, 0..1 (the home crowd when the visitors have the ball). */
+  crowd?: number;
 }
 export interface Frame { t: number; pos: Float32Array; ball: [number, number, number]; holder: number }
 export type PlayEnd = 'tackle' | 'outOfBounds' | 'touchdown' | 'incomplete' | 'interception' | 'fumble' | 'sack' | 'throwaway' | 'timeout';
@@ -89,7 +91,7 @@ export function buildWorld(i: PlayInput): World {
     ball: { mode: 'snap', x: 0, y: i.losY, z: 0.5, holder: null }, log: undefined as unknown as CheckLog, events: [],
     play: i.play, call: i.call, losY: i.losY, tags, blocks: [], hist: new Map(),
     carrier: null, scramble: false, dead: null, deadAt: 0, systems: [],
-    shared: { front, ranks, offAlign: off, defAlign: def, goalX: 100 - i.losX, flip: i.flip, formationUnder: formation.under, wind: i.wind,
+    shared: { front, ranks, offAlign: off, defAlign: def, goalX: 100 - i.losX, flip: i.flip, formationUnder: formation.under, wind: i.wind, crowd: i.crowd ?? 0,
       presnap: i.presnap, preOff: Object.fromEntries(offPre.map(a => [a.slot, { x: a.x, y: a.y }])), preDef: Object.fromEntries(defPre.map(a => [a.slot, { x: a.x, y: a.y }])) },
   };
   w.log = new CheckLog(() => w.t);

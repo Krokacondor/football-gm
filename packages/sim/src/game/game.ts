@@ -26,6 +26,7 @@ import { gapSeconds, type GapKind } from './pace.js';
 import { chooseAcceptance, deadBallFoul, enforce, kickFoulSpot, PENALTIES, preSnapFouls, type Flag } from './penalties.js';
 import { RULES } from './rules.js';
 import { applyScrimmage, applyTry, blockedKickKept, endOfPlay, kickingTeamRecovers, otCheck, returnTouchdown, safetyScored, startPossession, twoPointSituation, type DownFouls, type DownOutcome } from './score.js';
+import { crowdNoise } from './crowd.js';
 import { callTimeout, newGame, nextPeriod, other, runoff, stopReason, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
 import { conditionTags, goalChoice, weatherFamilyBias, weatherFor, weatherPassShift, windFor, type Weather } from './weather.js';
@@ -385,7 +386,8 @@ export function simulateGame(o: GameOptions): GameRecord {
     // Pre-snap fouls: a false start or delay kills the play; offside rides along with it.
     const lineup = (side: Side, pers: string) => [...offenseLineup(T[side], pers as never, fatigue).entries()].map(([slot, p]) => makeActor(p, 'O', slot, 0, 0, 0));
     const defActors = T[def].players.filter(p => Object.values(T[def].depth.defense).some(ids => ids[0] === p.id)).map(p => makeActor(p, 'D', p.position, 0, 0, 0));
-    const pre = preSnapFouls(rng, lineup(off, oc.play.personnel ?? '11'), defActors, { tags: tagsFor(off), road: off === 'away', tempo: lastTempo[off] === 'hurry', losX });
+    const crowd = crowdNoise(T.home, s, off);
+    const pre = preSnapFouls(rng, lineup(off, oc.play.personnel ?? '11'), defActors, { tags: tagsFor(off), crowd, tempo: lastTempo[off] === 'hurry', losX });
     const flagSide = (f: Flag): Side => (f.side === 'O' ? off : def);
     if (pre && PENALTIES[pre.foul].deadBall) {
       const db = deadBallFoul(s, pre);
@@ -406,12 +408,12 @@ export function simulateGame(o: GameOptions): GameRecord {
     // The defense may disguise its coverage; then the quarterback reads the look and the protection identifies the pressure.
     const disguise = presnapRng.chance(disguiseChance(coach(def, 'DC'), dc, frontOf(lib, dc, 'NT' in T[def].depth.defense)));
     let input = { offense: T[off], defense: T[def], play: oc.play, call: dc, flip: oc.flip, losX, losY, down: s.down, distance: s.distance, fatigue, library: lib,
-      seed: rng.int(1, 2 ** 31), tags: tagsFor(off), wind: windFor(weather, dir(off)) };
+      seed: rng.int(1, 2 ** 31), tags: tagsFor(off), wind: windFor(weather, dir(off)), crowd };
     const psSeed = presnapRng.int(1, 2 ** 31);
     let presnap = preSnap(input, { motion, disguise, dc: coach(def, 'DC'), seed: psSeed });
     // The quarterback may check out of a bad look into another game-plan play with the same personnel (one audible a snap).
     const rule = audibleRule({ play: oc.play, box: presnap.look!.box, blockers: presnap.look!.blockers, protectors: presnap.look!.protectors, read: presnap.read, call: dc, shown: presnap.shown, sit });
-    if (rule && presnapRng.chance(audibleFreedom(coach(off, 'OC'), presnap.look!.qbAwareness, 0))) {
+    if (rule && presnapRng.chance(audibleFreedom(coach(off, 'OC'), presnap.look!.qbAwareness, crowd))) {
       const to = audiblePlay(presnapRng, rule, oc.play, plans[off].offense, lib, coach(off, 'OC'), sit);
       if (to) {
         input = { ...input, play: to };
