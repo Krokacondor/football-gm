@@ -6,16 +6,17 @@ import { clamp } from './checks.js';
 import type { World } from './engine.js';
 import { past } from './engine.js';
 import { foulCheck } from './game/penalties.js';
-import { effective, type RatingCtx } from './ratings.js';
+import { effective, type RatingCtx, type Wind } from './ratings.js';
 
 export const ballSpeed = (qb: Actor, ctx: RatingCtx) => 17 + effective(qb, 'armStrength', ctx) * 0.06;
 
 /** Where a throw lands relative to the aim point. Accuracy rating by depth; pressure multiplies the scatter. */
-export function throwScatter(rng: Rng, qb: Actor, distance: number, hurried: number, tags: readonly SituationTag[], onRun = false): { dx: number; dy: number } {
+export function throwScatter(rng: Rng, qb: Actor, distance: number, hurried: number, tags: readonly SituationTag[], onRun = false, wind?: Wind): { dx: number; dy: number } {
   const key = distance < 10 ? 'shortAccuracy' : distance < 20 ? 'mediumAccuracy' : 'deepAccuracy';
   const ctx = { tags: [...tags, distance >= 20 ? 'deepPass' as const : 'shortPass' as const] };
   const acc = onRun ? 0.5 * effective(qb, key, ctx) + 0.5 * effective(qb, 'throwOnRun', ctx) : effective(qb, key, ctx);
-  const sigma = distance * 0.021 * (1.9 - acc / 100) * hurried;
+  const gust = wind ? Math.hypot(wind.along, wind.across) : 0;
+  const sigma = distance * 0.021 * (1.9 - acc / 100) * hurried * (1 + gust / (distance >= 20 ? 40 : 100));
   return { dx: rng.normal(0, sigma), dy: rng.normal(0, sigma) };
 }
 

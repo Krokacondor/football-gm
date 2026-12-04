@@ -8,7 +8,7 @@ import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
 import { frontOf } from './playbook/core.js';
 import { mirrorFormation, type DefenseCall, type Library, type OffensePlay } from './playbook/schema.js';
 import type { Flag } from './game/penalties.js';
-import { effective } from './ratings.js';
+import { effective, type Wind } from './ratings.js';
 import { setupPlay } from './setup.js';
 
 export interface PlayInput {
@@ -23,6 +23,8 @@ export interface PlayInput {
   fatigue: ReadonlyMap<string, number>; library: Library; seed: number;
   /** Extra situation tags (e.g. 'road' for the visiting offense). */
   tags?: SituationTag[];
+  /** Wind relative to the offense (mph). */
+  wind?: Wind;
 }
 export interface Frame { t: number; pos: Float32Array; ball: [number, number, number]; holder: number }
 export type PlayEnd = 'tackle' | 'outOfBounds' | 'touchdown' | 'incomplete' | 'interception' | 'fumble' | 'sack' | 'throwaway' | 'timeout';
@@ -73,7 +75,7 @@ export function buildWorld(i: PlayInput): World {
     ball: { mode: 'snap', x: 0, y: i.losY, z: 0.5, holder: null }, log: undefined as unknown as CheckLog, events: [],
     play: i.play, call: i.call, losY: i.losY, tags, blocks: [], hist: new Map(),
     carrier: null, scramble: false, dead: null, deadAt: 0, systems: [],
-    shared: { front, ranks, offAlign: off, defAlign: def, goalX: 100 - i.losX, flip: i.flip, formationUnder: formation.under },
+    shared: { front, ranks, offAlign: off, defAlign: def, goalX: 100 - i.losX, flip: i.flip, formationUnder: formation.under, wind: i.wind },
   };
   w.log = new CheckLog(() => w.t);
   return w;

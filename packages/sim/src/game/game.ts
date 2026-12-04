@@ -20,7 +20,7 @@ import { RULES } from './rules.js';
 import { applyScrimmage, applyTry, blockedKickKept, endOfPlay, kickingTeamRecovers, otCheck, returnTouchdown, safetyScored, startPossession, twoPointSituation, type DownFouls, type DownOutcome } from './score.js';
 import { callTimeout, newGame, nextPeriod, other, runoff, stopReason, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
-import { conditionTags, weatherFor, type Weather } from './weather.js';
+import { conditionTags, goalChoice, weatherFamilyBias, weatherFor, weatherPassShift, windFor, type Weather } from './weather.js';
 
 export interface GameOptions {
   league: League; homeId: string; awayId: string; seed: number;
@@ -80,13 +80,20 @@ export function simulateGame(o: GameOptions): GameRecord {
   const lastTempo: Partial<Record<Side, Tempo>> = {};
   let s = newGame({ playoff: o.playoff, openingKick: rng.chance(0.5) ? 'home' : 'away' });
   let drive = 0, losY = 0, lastPossession: Side | null = null;
-  // Which way home attacks: chosen at the toss (no wind, so either way), reversed after the 1st and 3rd periods (spec §9, NFL 4-2-3).
-  let homeDir: 1 | -1 = rng.chance(0.5) ? 1 : -1, period = 0;
+  // Which way home attacks, reversed after the 1st and 3rd periods (spec §9, NFL 4-2-3). The team kicking off chooses the goal: with
+  // a real wind, at its back in the 1st quarter; in the 3rd the second-half kicker takes the goal that gives it the wind in the 4th.
+  const chooseGoal = (chooser: Side, wantsWindNow: boolean): 1 | -1 => { const d = goalChoice(weather, rng, wantsWindNow); return chooser === 'home' ? d : (-d as 1 | -1); };
+  const windNote = (chooser: Side) => { if (weather.roof === 'open' && weather.windMph >= 10) note(chooser, 'wind', `${T[chooser].nickname} choose the goal to play the ${weather.windMph} mph wind.`); };
+  let homeDir: 1 | -1 = chooseGoal(s.possession, true), period = 0;
 
   const dir = (side: Side): 1 | -1 => (side === 'home' ? homeDir : (-homeDir as 1 | -1));
   const absX = (side: Side, spot: number) => (dir(side) > 0 ? spot : 100 - spot);
-  const decide = (side: Side, extra: Partial<DecideInput> = {}): DecideInput => ({ s, hc: coach(side, 'HC'), rng, side, kicker: K[side], offenseRating: OR[side], ...extra });
+  /** The conditions as `side` (with the ball) feels them: tags and the wind relative to its attack. */
+  const ctxFor = (side: Side) => ({ tags: tagsFor(side), wind: windFor(weather, dir(side)) });
+  const decide = (side: Side, extra: Partial<DecideInput> = {}): DecideInput => ({ s, hc: coach(side, 'HC'), rng, side, kicker: K[side], offenseRating: OR[side], ctx: ctxFor(side), ...extra });
+  const weatherExtras = { alwaysShift: weatherPassShift(weather), familyBias: weatherFamilyBias(weather) };
   const note = (side: Side, kind: string, text: string) => decisions.push({ t: 0, at: plays.length, side, kind, note: text });
+  windNote(s.possession);
   const teamName = (side: Side) => T[side].nickname;
   const newDriveCheck = () => { if (s.phase === 'scrimmage' && s.possession !== lastPossession) { lastPossession = s.possession; drive++; losY = 0; for (const [k, v] of fatigue) fatigue.set(k, v * 0.6); } };
   const addFatigue = (r: PlayResult) => { for (const [id, g] of Object.entries(r.fatigueGain)) fatigue.set(id, Math.min(1, (fatigue.get(id) ?? 0) + g)); };
@@ -118,7 +125,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     const otReceiver: Side | undefined = q === 4 && tied ? (rng.chance(0.5) ? 'home' : 'away') : undefined;
     s = nextPeriod(s, { otReceiver });
     if (otReceiver) note(otReceiver, 'coinToss', `${teamName(otReceiver)} win the overtime coin toss and will receive.`);
-    if (s.phase !== 'end') { period++; homeDir = period % 2 === 1 ? (-homeDir as 1 | -1) : rng.chance(0.5) ? 1 : -1; }
+    if (s.phase !== 'end') { period++; homeDir = period % 2 === 1 ? (-homeDir as 1 | -1) : period === 2 ? chooseGoal(other(s.kickoffTo), false) : rng.chance(0.5) ? 1 : -1; if (period === 2) windNote(other(s.kickoffTo)); }
     marker(s.phase === 'end' ? 'quarter' : q === 2 ? 'half' : 'quarter', s.phase === 'end' ? 'Final.' : q === 2 ? 'Halftime.' : q === 4 ? 'End of regulation: overtime.' : `End of the ${ordinal(q)} quarter.`);
   };
   const encode = (r: PlayResult, side: Side, losX: number, summary: string): PlayRecord =>
@@ -134,7 +141,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     const play = choice === 'onside' ? st('ko-onside') : choice === 'squib' ? st('ko-squib') : st(pick(rng, ['ko-deep-middle', 'ko-deep-middle', 'ko-deep-left', 'ko-deep-right']));
     const trails = s.quarter >= 4 && s.clock < 300 && s.score[kicking] < s.score[receiving];
     const rp = ret(receiving, trails, 'kick');
-    const r = simulateSpecial({ kicking: T[kicking], receiving: T[receiving], play, ret: rp, losX: s.spot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond] });
+    const r = simulateSpecial({ kicking: T[kicking], receiving: T[receiving], play, ret: rp, losX: s.spot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond], wind: windFor(weather, dir(kicking)) });
     addFatigue(r);
     special(r, kicking, receiving, play, rp, before, 'kickoff', free ? 'Free kick' : 'Kickoff');
   };
@@ -210,16 +217,16 @@ export function simulateGame(o: GameOptions): GameRecord {
     let good = false, defensiveReturn = false, rec: PlayRecord;
     if (choice === 'kick') {
       const play = st('fg-standard'), block = st(pick(rng, ['fgb-middle', 'fgb-middle', 'fgb-left', 'fgb-right']));
-      const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: block, losX: 100 - RULES.patSpot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond] });
+      const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: block, losX: 100 - RULES.patSpot, losY: 0, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond], wind: windFor(weather, dir(side)) });
       addFatigue(r);
       good = !!r.kick.good; defensiveReturn = r.outcome.scoredBy === 'defense';
       rec = encode(r, side, 100 - RULES.patSpot, `Extra point ${good ? 'is good' : r.kick.blocked ? 'is BLOCKED' : 'is no good'}${defensiveReturn ? ', returned for two' : ''}.`);
       rec.kind = 'special'; rec.offenseCall = { id: play.id, name: play.name }; rec.defenseCall = { id: block.id, name: block.name };
     } else {
       const sit = twoPointSituation(), losX = 100 - RULES.twoPointSpot;
-      const oc = callOffensePlan(rng, coach(side, 'OC'), plans[side].offense, sit, lib, 0);
+      const oc = callOffensePlan(rng, coach(side, 'OC'), plans[side].offense, sit, lib, 0, 0, weatherExtras);
       const dc = callDefensePlan(rng, coach(opp, 'DC'), plans[opp].defense, sit, oc.play.personnel ?? '11', lib);
-      const r = simulatePlay({ offense: T[side], defense: T[opp], play: oc.play, call: dc, flip: oc.flip, losX, losY: 0, down: 4, distance: RULES.twoPointSpot, fatigue, library: lib, seed: rng.int(1, 2 ** 31), tags: tagsFor(side) });
+      const r = simulatePlay({ offense: T[side], defense: T[opp], play: oc.play, call: dc, flip: oc.flip, losX, losY: 0, down: 4, distance: RULES.twoPointSpot, fatigue, library: lib, seed: rng.int(1, 2 ** 31), tags: tagsFor(side), wind: windFor(weather, dir(side)) });
       addFatigue(r);
       good = r.outcome.end === 'touchdown' && r.outcome.scoredBy !== 'defense'; defensiveReturn = r.outcome.scoredBy === 'defense';
       rec = encode(r, side, losX, `Two-point try ${good ? 'is GOOD' : 'fails'}: ${describe(r, names, oc.play.name)}`);
@@ -235,7 +242,7 @@ export function simulateGame(o: GameOptions): GameRecord {
   const fieldGoal = () => {
     const side = s.possession, opp = other(side), before = s, losX = s.spot;
     const play = st('fg-standard'), block = st(pick(rng, ['fgb-middle', 'fgb-middle', 'fgb-left', 'fgb-right']));
-    const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: block, losX, losY, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond] });
+    const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: block, losX, losY, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond], wind: windFor(weather, dir(side)) });
     addFatigue(r);
     const yards = 100 - losX + 17, out = r.outcome;
     let score: PlayRecord['score'], text: string, gap: GapKind = 'change';
@@ -273,7 +280,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     }
     const play = st(s.spot >= 55 ? 'p-pooch' : pick(rng, ['p-standard', 'p-standard', 'p-left', 'p-right']));
     const rp = ret(opp, false, 'punt');
-    const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: rp, losX: s.spot, losY, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond] });
+    const r = simulateSpecial({ kicking: T[side], receiving: T[opp], play, ret: rp, losX: s.spot, losY, seed: rng.int(1, 2 ** 31), fatigue, tags: [...cond], wind: windFor(weather, dir(side)) });
     addFatigue(r);
     special(r, side, opp, play, rp, before, 'punt', 'Punt');
   };
@@ -320,7 +327,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     }
     if (timeoutCall(decide(off)) === 'offense') { const t = callTimeout(s, off); if (t) { s = t; note(off, 'timeout', `${teamName(off)} use a timeout (${s.timeouts[off]} left).`); marker('timeout', `Timeout, ${teamName(off)}.`); } }
     if (s.down === 4) {
-      const fd = fourthDown({ s, hc: coach(off, 'HC'), kicker: K[off], punter: P[off], offenseRating: OR[off], rng });
+      const fd = fourthDown({ s, hc: coach(off, 'HC'), kicker: K[off], punter: P[off], offenseRating: OR[off], rng, ctx: ctxFor(off) });
       const v = fd.values, alt = fd.choice === 'go' ? (v.punt >= v.fieldGoal ? `${pct(v.punt)} punting` : `${pct(v.fieldGoal)} kicking`) : `${pct(v.go)} going for it`;
       const what = fd.choice === 'go' ? 'Went for it' : fd.choice === 'punt' ? 'Punted' : 'Kicked a field goal';
       note(off, 'fourthDown', `${what} on 4th and ${s.distance} at ${spotText(s.spot)} (win chance ${pct(v[fd.choice])} vs ${alt}).`);
@@ -357,7 +364,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     const sit = situationOf({ down: s.down, distance: s.distance, losX, twoMinute: (s.quarter === 2 || s.quarter >= 4) && s.clock < RULES.twoMinute });
     const wp = winProbability(s, off), lean = o.lean?.[off] ?? null;
     const shift = (lean && isNeutral(sit, wp) ? leanShift(lean, coach(off, 'OC'), coach(off, 'HC')) : 0) + (garbageTime(s, off) ? -15 : 0);
-    const oc = callOffensePlan(rng, coach(off, 'OC'), plans[off].offense, sit, lib, losY, shift);
+    const oc = callOffensePlan(rng, coach(off, 'OC'), plans[off].offense, sit, lib, losY, shift, weatherExtras);
     const dc = callDefensePlan(rng, coach(def, 'DC'), plans[def].defense, sit, oc.play.personnel ?? '11', lib);
     // Pre-snap fouls: a false start or delay kills the play; offside rides along with it.
     const lineup = (side: Side, pers: string) => [...offenseLineup(T[side], pers as never, fatigue).entries()].map(([slot, p]) => makeActor(p, 'O', slot, 0, 0, 0));
@@ -378,7 +385,7 @@ export function simulateGame(o: GameOptions): GameRecord {
       return;
     }
     const r = simulatePlay({ offense: T[off], defense: T[def], play: oc.play, call: dc, flip: oc.flip, losX, losY, down: s.down, distance: s.distance, fatigue, library: lib,
-      seed: rng.int(1, 2 ** 31), tags: tagsFor(off) });
+      seed: rng.int(1, 2 ** 31), tags: tagsFor(off), wind: windFor(weather, dir(off)) });
     addFatigue(r);
     const out = r.outcome, flags = [...r.flags, ...(pre ? [pre] : [])];
     const dout: DownOutcome = { gain: out.yards, end: out.end, possessionChange: out.possessionChange, returnSpot: out.returnSpot, scoredBy: out.scoredBy, safety: out.safety, touchback: out.touchback };

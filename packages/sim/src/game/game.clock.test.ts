@@ -41,13 +41,19 @@ test('teams change goals after the 1st and 3rd quarters: each team attacks oppos
   }
 });
 test('flags on kick returns are enforced: an accepted one moves the ball, and the next snap is where the flag put it', async () => {
+  // Search games (the 8 shared ones first, then more seeds) until accepted kick-return flags turn up.
   let n = 0;
-  for (const g of await all()) g.plays.forEach((p, i) => {
+  const pool = [...await all()];
+  for (let seed = 300; n < 2 && seed < 360; seed++) {
+    const g = pool.shift() ?? simulateGame({ league: L, homeId: L.teams[2 * (seed % 8)].id, awayId: L.teams[2 * (seed % 8) + 1].id, seed });
+    if (!pool.length) await new Promise<void>(r => setImmediate(r));
+    g.plays.forEach((p, i) => {
     if (p.kind !== 'special' || !p.flags.some(f => f.accepted) || !/then the flag/.test(p.summary)) return;
     n++;
     const next = g.plays.slice(i + 1).find(q => q.kind === 'play'), at = Number(/at their own (\d+)/.exec(p.summary)![1]);
     const own = next!.attack! > 0 ? next!.losX : 100 - next!.losX;
     expect(next!.offense).not.toBe(p.offense); expect(own).toBe(at);
-  });
+    });
+  }
   expect(n).toBeGreaterThan(0);
 });

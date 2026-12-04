@@ -3,7 +3,9 @@ import { traitAdjust, type SituationTag } from '@fgm/people';
 import type { Actor } from './actors.js';
 
 export const PHYSICAL_KEYS: readonly RatingKey[] = ['speed', 'acceleration', 'agility', 'strength'];
-export interface RatingCtx { tags: readonly SituationTag[] }
+/** Wind in mph relative to the team with the ball: `along` > 0 is a tailwind, `across` is toward +y. */
+export interface Wind { along: number; across: number }
+export interface RatingCtx { tags: readonly SituationTag[]; wind?: Wind }
 
 /** Linear: morale 0 → −3, 50 → 0, 100 → +3. */
 export const moraleMod = (morale: number): number => ((morale - 50) / 50) * 3;

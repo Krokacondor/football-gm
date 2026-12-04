@@ -13,14 +13,14 @@ import { stepWorld, type World } from '../engine.js';
 import type { Flag } from '../game/penalties.js';
 import { RULES } from '../game/rules.js';
 import type { Frame, PlayResult } from '../play.js';
-import { effective } from '../ratings.js';
+import { effective, type Wind } from '../ratings.js';
 import { assignProtection, coverage, fgKicker, fgLine, fgRusher, gunner, holder, jammer, kicker, ks, protector, puntRusher, punter, returnBlocker, returner, toBall, type KickState } from './brains.js';
 import { fgGood, kickCheck, snapCheck, type KickFlight } from './kick.js';
 import type { SpecialPlay } from './library.js';
 import { fgAlignment, kickoffAlignment, puntAlignment, type Spot } from './setup.js';
 import { unitLineup, type UnitKind } from './units.js';
 
-export interface SpecialInput { kicking: Team; receiving: Team; play: SpecialPlay; ret: SpecialPlay; losX: number; losY: number; seed: number; fatigue: ReadonlyMap<string, number>; tags?: SituationTag[] }
+export interface SpecialInput { kicking: Team; receiving: Team; play: SpecialPlay; ret: SpecialPlay; losX: number; losY: number; seed: number; fatigue: ReadonlyMap<string, number>; tags?: SituationTag[]; wind?: Wind }
 export interface KickInfo { kind: string; distance: number; hang: number; landedX: number; fairCatch: boolean; muffed: boolean; touchback: boolean; blocked: boolean; good?: boolean; recoveredBy: 'kicking' | 'receiving' }
 export interface SpecialResult extends PlayResult { kick: KickInfo }
 
@@ -38,7 +38,7 @@ function buildSpecialWorld(i: SpecialInput, kUnit: UnitKind, rUnit: UnitKind, sp
     t: 0, rng: createRng(i.seed), actors, byId: new Map(actors.map(a => [a.id, a])), brains: new Map(),
     ball: { mode: 'held', x: 0, y: i.losY, z: 0.3, holder: null }, log: undefined as unknown as CheckLog, events: [],
     losY: i.losY, tags: i.tags ?? [], blocks: [], hist: new Map(), carrier: null, scramble: false, dead: null, deadAt: 0, systems: [],
-    shared: { goalX: 100 - i.losX, losX: i.losX, kickMode: true, turnoverKind: 'return' },
+    shared: { goalX: 100 - i.losX, losX: i.losX, kickMode: true, turnoverKind: 'return', wind: i.wind },
   };
   w.log = new CheckLog(() => w.t);
   w.carrierBrain = carrier;
@@ -162,7 +162,7 @@ export function simulateSpecial(i: SpecialInput): SpecialResult {
   const w = buildSpecialWorld(i, 'kickoff', 'kickReturn', spots);
   const k: KickState = { kickT: 0.7, launched: false, landed: false, scheme: i.ret.scheme, kind };
   w.shared.kick = k;
-  const kickerA = w.actors.find(a => a.slot === 'K')!, flight = kickCheck(w.rng, kickerA, i.play.kick!, { tags: w.tags });
+  const kickerA = w.actors.find(a => a.slot === 'K')!, flight = kickCheck(w.rng, kickerA, i.play.kick!, { tags: w.tags, wind: i.wind });
   for (const a of w.actors) {
     // Onside: the kicking team takes a running start to the line, then attacks the ball once it is kicked.
     if (a.side === 'O') w.brains.set(a.id, a.slot === 'K' ? kicker : kind === 'onside' ? (self, ww) => { if (ks(ww).launched) toBall(self, ww); else go(self, ww, 0.6, self.y, { arrive: false }); } : coverage);
@@ -180,7 +180,7 @@ function simulatePunt(i: SpecialInput): SpecialResult {
   const k: KickState = { kickT: Infinity, launched: false, landed: false, scheme: i.ret.scheme, kind: 'punt', cover: 'kick' };
   w.shared.kick = k;
   const P = w.actors.find(a => a.side === 'O' && a.slot === 'P')!, LS = w.actors.find(a => a.side === 'O' && a.slot === 'LS')!;
-  const ctx = { tags: w.tags }, snapRes = snapCheck(w.rng, LS, -P.x, ctx), flight = kickCheck(w.rng, P, i.play.kick!, ctx);
+  const ctx = { tags: w.tags, wind: i.wind }, snapRes = snapCheck(w.rng, LS, -P.x, ctx), flight = kickCheck(w.rng, P, i.play.kick!, ctx);
   w.ball = { mode: 'snap', x: -0.3, y: i.losY, z: 0.5, holder: null };
   const block = i.ret.scheme === 'block';
   for (const a of w.actors) {
@@ -251,7 +251,7 @@ function simulateFieldGoal(i: SpecialInput): SpecialResult {
   const k: KickState = { kickT: Infinity, launched: false, landed: false, scheme: i.ret.scheme, kind: 'fieldGoal', cover: 'land' };
   w.shared.kick = k; w.shared.kickPoint = { x: -RULES.fgHoldDepth, y: i.losY };
   const Kk = w.actors.find(a => a.side === 'O' && a.slot === 'K')!, LS = w.actors.find(a => a.side === 'O' && a.slot === 'LS')!;
-  const ctx = { tags: w.tags }, snapRes = snapCheck(w.rng, LS, RULES.fgHoldDepth, ctx), flight = kickCheck(w.rng, Kk, spec, ctx);
+  const ctx = { tags: w.tags, wind: i.wind }, snapRes = snapCheck(w.rng, LS, RULES.fgHoldDepth, ctx), flight = kickCheck(w.rng, Kk, spec, ctx);
   w.ball = { mode: 'snap', x: -0.3, y: i.losY, z: 0.5, holder: null };
   for (const a of w.actors) {
     if (a.side === 'O') { w.brains.set(a.id, a.slot === 'H' ? holder : a.slot === 'K' ? fgKicker : fgLine); continue; }

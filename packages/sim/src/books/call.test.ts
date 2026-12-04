@@ -47,3 +47,9 @@ test('goal-line situations call short-yardage or goal-line plays most of the tim
   let n = 0; for (let k = 0; k < 400; k++) { const i = k % 16, p = callOffensePlan(rng, OCs[i], plans[i].offense, situationOf({ down: 3, distance: 1, losX: 99 }), LIBRARY, 0).play; if (p.fits!.includes('goalLine')) n++; }
   expect(n / 400).toBeGreaterThanOrEqual(0.7);
 });
+test('rain and wind lower the pass rate everywhere', () => {
+  const sit = situationOf({ down: 3, distance: 8, losX: 40, twoMinute: false });
+  const share = (extra: Parameters<typeof callOffensePlan>[7]) => { const rng = createRng(21); let p = 0; for (let n = 0; n < 2000; n++) if (callOffensePlan(rng, OCs[0], plans[0].offense, sit, LIBRARY, 0, 0, extra).play.kind === 'pass') p++; return p / 2000; };
+  const d = share({}) - share({ alwaysShift: -9 });
+  expect(d).toBeGreaterThanOrEqual(0.06); expect(d).toBeLessThanOrEqual(0.12);
+});

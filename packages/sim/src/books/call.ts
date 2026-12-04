@@ -17,10 +17,13 @@ function weighted<T>(rng: Rng, xs: T[], score: (x: T) => number): T {
 /** The first non-empty candidate list in fallback order. */
 const firstNonEmpty = <T>(...lists: T[][]): T[] => lists.find(l => l.length > 0) ?? [];
 
+/** In-game tilts on the call: weather and the coaches' adjustments. `alwaysShift` (percentage points) moves the pass rate in every situation; `familyBias` adds to a play's log-weight by family. */
+export interface CallExtras { alwaysShift?: number; familyBias?: Partial<Record<NonNullable<OffensePlay['family']>, number>> }
+
 /** Call an offensive play from this week's plan: run or pass by the coordinator's rate and the situation, then a play that fits, weighted by taste. */
 /** `passShift` (percentage points, the GM's lean) applies only in neutral situations — 1st/2nd down in the open field outside the two-minute drill — so the situation overrides it. */
-export function callOffensePlan(rng: Rng, coach: Coach, plan: GamePlan, s: Situation, lib: Library, losY: number, passShift = 0): { play: OffensePlay; flip: boolean } {
-  let pass = coach.preferences.passRate + (s.down <= 2 && !s.zone && !s.twoMinute ? passShift / 100 : 0);
+export function callOffensePlan(rng: Rng, coach: Coach, plan: GamePlan, s: Situation, lib: Library, losY: number, passShift = 0, extra: CallExtras = {}): { play: OffensePlay; flip: boolean } {
+  let pass = coach.preferences.passRate + (s.down <= 2 && !s.zone && !s.twoMinute ? passShift / 100 : 0) + (extra.alwaysShift ?? 0) / 100;
   if (s.down >= 3 && s.distance >= 7) pass += 0.3;
   if (s.down >= 3 && s.distance <= 2) pass -= 0.25;
   if (s.down === 1 && s.distance >= 10) pass -= 0.03;
@@ -33,7 +36,7 @@ export function callOffensePlan(rng: Rng, coach: Coach, plan: GamePlan, s: Situa
   const cands = firstNonEmpty(
     mine.filter(p => fits(p, s.primary) && (!s.zone || fits(p, s.zone)) && (!s.twoMinute || fits(p, 'twoMinute'))),
     mine.filter(p => fits(p, s.primary)), s.zone ? mine.filter(p => fits(p, s.zone!)) : [], mine.filter(p => fits(p, 'firstDown')), mine, all);
-  const taste = offenseTaste(coach), play = weighted(rng, cands, p => tasteScore(p, taste, lib));
+  const taste = offenseTaste(coach), bias = extra.familyBias ?? {}, play = weighted(rng, cands, p => tasteScore(p, taste, lib) + (p.family ? bias[p.family] ?? 0 : 0));
   const flip = losY > 0.5 ? true : losY < -0.5 ? false : rng.chance(0.5);   // strength toward the wide side of the field
   return { play, flip };
 }

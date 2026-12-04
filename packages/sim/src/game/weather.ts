@@ -1,4 +1,6 @@
 import type { Rng } from '@fgm/core';
+import type { CallExtras } from '../books/call.js';
+import type { Wind } from '../ratings.js';
 import { CLIMATES, monthPrecip, monthTemp, type HomeSite, type SituationTag } from '@fgm/people';
 
 /**
@@ -36,4 +38,30 @@ export function conditionTags(w: Weather): SituationTag[] {
   if (w.sky === 'snow') t.push('snow');
   if (w.windMph >= 15) t.push('wind');
   return t;
+}
+
+/** Wind relative to a team attacking toward `attack` (+1 = toward x = 100). */
+export const windFor = (w: Weather, attack: 1 | -1): Wind => ({ along: w.windMph * Math.cos(w.windAngle) * attack, across: w.windMph * Math.sin(w.windAngle) * attack });
+
+/** Pass-rate shift (percentage points, every situation) a coordinator makes for the conditions. */
+export function weatherPassShift(w: Weather): number {
+  if (w.roof === 'dome') return 0;
+  return (w.sky === 'rain' ? -4 : w.sky === 'snow' ? -6 : 0) + (w.windMph >= 20 ? -5 : 0);
+}
+/** Play families a coordinator favours or avoids in the conditions. */
+export function weatherFamilyBias(w: Weather): CallExtras['familyBias'] {
+  if (w.roof === 'dome') return {};
+  const b: NonNullable<CallExtras['familyBias']> = {};
+  if (w.windMph >= 20) b.vertical = -0.5;
+  if (w.sky === 'snow') { b.vertical = (b.vertical ?? 0) - 0.3; b.screen = 0.2; }
+  return b;
+}
+/**
+ * The direction (+1 toward x = 100) a team choosing its goal attacks. With 10 mph or more it plays the wind: at its back now
+ * (`wantsWindNow`, the first quarter) or into it now so it has the wind in the fourth. Lighter wind: either goal.
+ */
+export function goalChoice(w: Weather, rng: Rng, wantsWindNow: boolean): 1 | -1 {
+  if (w.roof === 'dome' || w.windMph < 10 || Math.abs(Math.cos(w.windAngle)) < 0.2) return rng.chance(0.5) ? 1 : -1;
+  const tail: 1 | -1 = Math.cos(w.windAngle) > 0 ? 1 : -1;
+  return wantsWindNow ? tail : (-tail as 1 | -1);
 }

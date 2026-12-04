@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { createRng } from '@fgm/core';
 import { generateLeague } from '@fgm/people';
 import { actorWith } from '../testkit.js';
-import { fgChance, kickCheck, snapCheck } from './kick.js';
+import { fgChance, fgGood, kickCheck, snapCheck } from './kick.js';
 import { ST_LIBRARY, validateSpecialLibrary } from './library.js';
 import { UNIT_KINDS, UNIT_SLOTS, unitLineup } from './units.js';
 
@@ -37,4 +37,18 @@ test('bad long snaps are rare for a good snapper and more common for a poor one'
 test('the special-teams library has 24–28 valid plays covering every unit', () => {
   expect(ST_LIBRARY.length).toBeGreaterThanOrEqual(24); expect(ST_LIBRARY.length).toBeLessThanOrEqual(28); expect(validateSpecialLibrary(ST_LIBRARY)).toEqual([]);
   for (const k of UNIT_KINDS) expect(ST_LIBRARY.some(p => p.unit === k)).toBe(true);
+});
+test('field-goal estimate matches the kick in wind and snow', () => {
+  const k = actorWith({ kickPower: 80, kickAccuracy: 80 }, [], { pos: 'K' }), rng = createRng(11);
+  const ctx = { tags: ['snow', 'coldWeather', 'wind'] as const, wind: { along: -20, across: 20 } };
+  for (const y of [30, 40, 48]) {
+    let made = 0; for (let n = 0; n < 1500; n++) if (fgGood(kickCheck(rng, k, { kind: 'fieldGoal', aimX: y, aimY: 0 }, { ...ctx, tags: [...ctx.tags] }), y)) made++;
+    expect(Math.abs(made / 1500 - fgChance(k, y, { ...ctx, tags: [...ctx.tags] }))).toBeLessThan(0.05);
+  }
+});
+test('a tailwind carries punts further', () => {
+  const p = actorWith({ puntPower: 70, puntAccuracy: 70 }, [], { pos: 'P' }), rng = createRng(12);
+  const avg = (along: number) => { let s = 0; for (let n = 0; n < 400; n++) s += kickCheck(rng, p, { kind: 'punt', aimX: 45, aimY: 0 }, { tags: [], wind: { along, across: 0 } }).distance; return s / 400; };
+  const d = avg(15) - avg(0);
+  expect(d).toBeGreaterThanOrEqual(5); expect(d).toBeLessThanOrEqual(9);
 });

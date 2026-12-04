@@ -1,7 +1,7 @@
 import { createRng } from '@fgm/core';
 import { LOCATIONS, type HomeSite } from '@fgm/people';
 import { expect, test } from 'vitest';
-import { conditionTags, weatherFor, type Weather } from './weather.js';
+import { conditionTags, goalChoice, weatherFor, type Weather } from './weather.js';
 
 const site = (city: string, dome = false): HomeSite => { const l = LOCATIONS.find(x => x.city === city)!; return { city, country: l.country, climate: l.climate, hemisphere: l.hemisphere, dome }; };
 const draws = (s: HomeSite, week: number, n = 400) => { const rng = createRng(5); return Array.from({ length: n }, () => weatherFor(s, week, rng)); };
@@ -27,4 +27,9 @@ test('conditionTags', () => {
   expect(conditionTags({ roof: 'open', tempF: 30, windMph: 20, windAngle: 0, sky: 'snow', intensity: 0.5 }).sort()).toEqual(['coldWeather', 'snow', 'wind']);
   expect(conditionTags({ roof: 'open', tempF: 90, windMph: 3, windAngle: 0, sky: 'rain', intensity: 0.5 }).sort()).toEqual(['hotWeather', 'rain']);
   expect(conditionTags({ roof: 'dome', tempF: 70, windMph: 0, windAngle: 0, sky: 'clear', intensity: 0 })).toEqual([]);
+});
+test('goalChoice takes the wind', () => {
+  const w: Weather = { roof: 'open', tempF: 50, windMph: 15, windAngle: 0, sky: 'clear', intensity: 0 }, rng = createRng(1);
+  expect(goalChoice(w, rng, true)).toBe(1);
+  expect(goalChoice(w, rng, false)).toBe(-1);
 });

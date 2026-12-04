@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { createRng } from '@fgm/core';
 import { generateLeague, type Coach } from '@fgm/people';
 import { makeActor } from '../actors.js';
+import { actorWith } from '../testkit.js';
 import { garbageTime, lastSecondFieldGoal, intentionalSafety, kickoffChoice, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput } from './decide.js';
 import { newGame } from './state.js';
 
@@ -66,4 +67,11 @@ test('last-second field goal: run the clock to 0:02–0:04 and use a timeout; wi
   expect(lsfg(at(30, true, 1, -7))).toBe('none');
   expect(lsfg(at(30, true, 1, 0, 2))).toBe('none');
   expect(lsfg(at(6, true, 1, 0, 2))).toBe('timeout');
+});
+test('no 59-yarder into a 30 mph wind', () => {
+  const s = { ...newGame({ openingKick: 'away' }), quarter: 2 as const, clock: 3, running: false, phase: 'scrimmage' as const, possession: 'home' as const, spot: 58, down: 2 as const, distance: 5, score: { home: 10, away: 10 } };
+  const kicker = actorWith({ kickPower: 95, kickAccuracy: 80 }, [], { pos: 'K' });
+  const base = { s, hc: L.coaches[0], rng: createRng(1), side: 'home' as const, kicker };
+  expect(lastSecondFieldGoal({ ...base, ctx: { tags: ['wind'], wind: { along: -30, across: 0 } } })).toBe('none');
+  expect(lastSecondFieldGoal({ ...base, ctx: { tags: [] } })).toBe('now');
 });

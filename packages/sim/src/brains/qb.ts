@@ -3,7 +3,7 @@ import type { Actor } from '../actors.js';
 import { ballSpeed, launch, throwScatter } from '../ball.js';
 import { clamp } from '../checks.js';
 import { blockOn, type Brain, type World } from '../engine.js';
-import { effective, type RatingCtx } from '../ratings.js';
+import { effective, type RatingCtx, type Wind } from '../ratings.js';
 import type { CoverAssignment } from '../rules/coverage.js';
 import { go } from './common.js';
 
@@ -74,7 +74,7 @@ function tryLane(w: World, qb: Actor, why: string): boolean {
 
 export function throwTo(w: World, qb: Actor, e: ThrowEval, hurried: number, ctx: RatingCtx): void {
   const target = w.byId.get(e.target)!, dist = Math.hypot(e.x - qb.x, e.y - qb.y);
-  const s = throwScatter(w.rng, qb, dist, hurried, ctx.tags, qb.mem.boot === 1), off = Math.hypot(s.dx, s.dy);
+  const s = throwScatter(w.rng, qb, dist, hurried, ctx.tags, qb.mem.boot === 1, w.shared.wind as Wind | undefined), off = Math.hypot(s.dx, s.dy);
   w.log.add({ kind: 'throw', actors: [qb.id, target.id], inputs: { distance: Math.round(dist), hurried: Math.round(hurried * 10) / 10 }, ok: off < 1.1,
     outcome: off < 0.5 ? 'on the money' : off < 1.1 ? 'catchable' : `off target by ${off.toFixed(1)} yd` });
   launch(w, qb, e.x + s.dx, e.y + s.dy, e.flight, target);

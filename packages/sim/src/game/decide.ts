@@ -2,6 +2,7 @@ import type { Rng } from '@fgm/core';
 import type { Coach } from '@fgm/people';
 import type { Actor } from '../actors.js';
 import { clamp } from '../checks.js';
+import type { RatingCtx } from '../ratings.js';
 import { fgChance, fgRange } from '../special/kick.js';
 import { RULES } from './rules.js';
 import { other, type GameState, type Side } from './state.js';
@@ -27,7 +28,8 @@ function after(s: GameState, change: Partial<GameState>, points = 0): GameState 
 }
 const theirBall = (s: GameState, spot: number) => ({ phase: 'scrimmage' as const, possession: other(s.possession), spot: Math.max(1, Math.min(99, Math.round(spot))), down: 1 as const, distance: 10 });
 
-export interface FourthDownInput { s: GameState; hc: Coach; kicker: Actor; punter: Actor; offenseRating: number; rng: Rng }
+/** `ctx`: the conditions and the offense's wind, so the kicker's range and make chance are priced as the kick will fly. */
+export interface FourthDownInput { s: GameState; hc: Coach; kicker: Actor; punter: Actor; offenseRating: number; rng: Rng; ctx?: RatingCtx }
 export type FourthChoice = 'go' | 'punt' | 'fieldGoal';
 
 /**
@@ -35,7 +37,7 @@ export type FourthChoice = 'go' | 'punt' | 'fieldGoal';
  * with a lean to go from aggression and temperament, inside guardrails no coach crosses.
  */
 export function fourthDown(i: FourthDownInput): { choice: FourthChoice; values: Record<FourthChoice, number> } {
-  const { s, hc } = i, me: Side = s.possession, ctx = { tags: [] };
+  const { s, hc } = i, me: Side = s.possession, ctx = i.ctx ?? { tags: [] };
   const wp = (x: GameState) => winProbability(x, me);
   // Go: convert (first down at the marker, or a touchdown) or turn it over on downs.
   const p = convertChance(s.distance, i.offenseRating), to = s.spot + s.distance;
@@ -66,7 +68,7 @@ export function fourthDown(i: FourthDownInput): { choice: FourthChoice; values: 
 // ---- Clock management and the other game decisions (spec §9) ----------------------------------------------------------
 
 /** One coach deciding for `side` (the offense on its own decisions, the defense on a defensive timeout, the kicking team on a kickoff). */
-export interface DecideInput { s: GameState; hc: Coach; rng: Rng; side: Side; kicker?: Actor; offenseRating?: number }
+export interface DecideInput { s: GameState; hc: Coach; rng: Rng; side: Side; kicker?: Actor; offenseRating?: number; ctx?: RatingCtx }
 export type Tempo = 'huddle' | 'hurry' | 'milk';
 
 const marginOf = (s: GameState, side: Side) => s.score[side] - s.score[other(side)];
@@ -74,7 +76,7 @@ const marginOf = (s: GameState, side: Side) => s.score[side] - s.score[other(sid
 export const halfLeft = (s: GameState) => (s.quarter === 1 || s.quarter === 3 ? s.clock + RULES.quarterSeconds : s.clock);
 const lateHalf = (s: GameState) => s.quarter !== 1 && s.quarter !== 3;
 /** In field-goal range: the kicker's range, or the opponent 40 (a 57-yarder) without one. */
-const inRange = (i: DecideInput) => 100 - i.s.spot + 17 <= (i.kicker ? fgRange(i.kicker, { tags: [] }) : 57);
+const inRange = (i: DecideInput) => 100 - i.s.spot + 17 <= (i.kicker ? fgRange(i.kicker, i.ctx ?? { tags: [] }) : 57);
 
 /** Spike when trailing or tied with the clock running under 0:40 in range and no timeout to spare; kneel when the opponent cannot stop the clock enough. */
 export function spikeOrKneel(i: DecideInput): 'spike' | 'kneel' | 'none' {
@@ -119,7 +121,7 @@ export function snapSeconds(t: Tempo, afterStop: boolean, rng: Rng): number {
 /** Extra point or two: compare win probability after +1 and +2 (and none), with a conventional lean to the kick that aggression moves. */
 export function tryChoice(i: DecideInput): 'kick' | 'twoPoint' {
   const { s } = i, side = i.side, wp = (pts: number) => winProbability({ ...s, score: { ...s.score, [side]: s.score[side] + pts }, phase: 'kickoff', possession: side }, side);
-  const pk = i.kicker ? fgChance(i.kicker, 33, { tags: [] }) : 0.95, p2 = clamp(0.48 + ((i.offenseRating ?? 70) - 70) * 0.004, 0.2, 0.75);
+  const pk = i.kicker ? fgChance(i.kicker, 33, i.ctx ?? { tags: [] }) : 0.95, p2 = clamp(0.48 + ((i.offenseRating ?? 70) - 70) * 0.004, 0.2, 0.75);
   const none = wp(0), kick = pk * wp(1) + (1 - pk) * none, two = p2 * wp(2) + (1 - p2) * none;
   const threshold = 0.002 - 0.004 * (i.hc.preferences.aggression - 50) / 50, sd = 0.003 * (1 - i.hc.ratings.gameManagement / 100);
   return two - kick + i.rng.normal(0, sd) > threshold ? 'twoPoint' : 'kick';
