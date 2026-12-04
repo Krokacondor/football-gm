@@ -8,7 +8,9 @@ import { rushersFor } from '../rules/protection.js';
 import type { Alignment } from '../playbook/align.js';
 import { DB_ROLES, shownShell } from './disguise.js';
 import { motionTell, type Motion } from './motion.js';
-import { coverageRead, protectionId } from './recognize.js';
+import { boxBlockers, boxCount, coverageRead, protectionId } from './recognize.js';
+import { ELIGIBLE } from '../playbook/align.js';
+import { effective } from '../ratings.js';
 
 /**
  * Everything settled before the snap, decided once and replayed by the play: the offense's motion, the defense's disguise (the shell it
@@ -17,6 +19,8 @@ import { coverageRead, protectionId } from './recognize.js';
 export interface PreSnap {
   motion: Motion | null; shown: Shell | null; read: { ok: boolean; margin: number } | null; protectionMiss: string | null;
   audible: { from: string; to: string } | null; defense: unknown;
+  /** What the line looked like (for the audible and the defense's checks): box, blockers, pass protectors, the quarterback's awareness. */
+  look?: { box: number; blockers: number; protectors: number; qbAwareness: number };
 }
 export const noPreSnap = (): PreSnap => ({ motion: null, shown: null, read: null, protectionMiss: null, audible: null, defense: null });
 
@@ -45,5 +49,7 @@ export function preSnap(i: PlayInput, o: PreSnapOptions): PreSnap {
     const rushers = rushersFor(i.call, frontOf(i.library, i.call, 'NT' in i.defense.depth.defense), w.shared.defAlign as Alignment[], i.losY);
     protectionMiss = rushers.at(-1) ?? null;
   }
-  return { motion: o.motion, shown, read, protectionMiss, audible: null, defense: null };
+  const protectors = 5 + w.actors.filter(a => a.side === 'O' && (ELIGIBLE as readonly string[]).includes(a.slot) && !i.play.routes?.[a.slot] && a.slot !== i.play.run?.carrier).length;
+  const look = { box: boxCount(w), blockers: boxBlockers(w), protectors, qbAwareness: effective(qb, 'awareness', { tags: w.tags }) };
+  return { motion: o.motion, shown, read, protectionMiss, audible: null, defense: null, look };
 }

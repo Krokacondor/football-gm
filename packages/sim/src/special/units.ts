@@ -1,5 +1,6 @@
 import type { Position } from '@fgm/core';
-import { overall, type Player, type Team } from '@fgm/people';
+import type { Player, Team } from '@fgm/people';
+import { ovr } from '../actors.js';
 
 export const UNIT_KINDS = ['kickoff', 'kickReturn', 'punt', 'puntReturn', 'fieldGoal', 'fgBlock'] as const;
 export type UnitKind = typeof UNIT_KINDS[number];
@@ -22,7 +23,7 @@ export function unitLineup(team: Team, kind: UnitKind, fatigue: ReadonlyMap<stri
   const starters = new Set([...Object.values(o), ...Object.values(d)].map(ids => ids[0]).filter(Boolean));
   const fresh = (p: Player) => (fatigue.get(p.id) ?? 0) < TIRED;
   const avail = () => team.players.filter(p => !used.has(p.id));
-  const put = (slot: string, p: Player | undefined) => { const q = p ?? avail().sort((a, b) => overall(b.ratings, b.position) - overall(a.ratings, a.position) || a.id.localeCompare(b.id))[0]; m.set(slot, q); used.add(q.id); };
+  const put = (slot: string, p: Player | undefined) => { const q = p ?? avail().sort((a, b) => ovr(b, b.position) - ovr(a, a.position) || a.id.localeCompare(b.id))[0]; m.set(slot, q); used.add(q.id); };
   const fromDepth = (ids: readonly string[]) => ids.map(id => byId.get(id)).find(p => p && !used.has(p.id));
   /** Best available by a score, preferring listed positions and (optionally) non-starters. */
   const best = (score: (p: Player) => number, positions: Position[], benchFirst: boolean) => avail()

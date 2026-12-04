@@ -12,7 +12,8 @@ import { mirrorFormation } from '../playbook/schema.js';
 import { preSnap } from '../presnap/index.js';
 import { disguiseChance } from '../presnap/disguise.js';
 import { frontOf } from '../playbook/core.js';
-import { chooseMotion } from '../presnap/motion.js';
+import { chooseMotion, motionStillValid } from '../presnap/motion.js';
+import { audibleFreedom, audiblePlay, audibleRule } from '../presnap/audible.js';
 import { simulatePlay, type PlayResult } from '../play.js';
 import { encodePlay, HZ, type PlayPhase, type PlayRecord, type Recording, type TeamMeta } from '../recording.js';
 import { describe, weekOnePlans } from '../scrimmage.js';
@@ -397,9 +398,20 @@ export function simulateGame(o: GameOptions): GameRecord {
     const motion = chooseMotion(presnapRng, oc.play, aligned, losY, coach(off, 'OC').preferences.motion, lastTempo[off] === 'hurry');
     // The defense may disguise its coverage; then the quarterback reads the look and the protection identifies the pressure.
     const disguise = presnapRng.chance(disguiseChance(coach(def, 'DC'), dc, frontOf(lib, dc, 'NT' in T[def].depth.defense)));
-    const input = { offense: T[off], defense: T[def], play: oc.play, call: dc, flip: oc.flip, losX, losY, down: s.down, distance: s.distance, fatigue, library: lib,
+    let input = { offense: T[off], defense: T[def], play: oc.play, call: dc, flip: oc.flip, losX, losY, down: s.down, distance: s.distance, fatigue, library: lib,
       seed: rng.int(1, 2 ** 31), tags: tagsFor(off), wind: windFor(weather, dir(off)) };
-    const presnap = preSnap(input, { motion, disguise, dc: coach(def, 'DC'), seed: presnapRng.int(1, 2 ** 31) });
+    const psSeed = presnapRng.int(1, 2 ** 31);
+    let presnap = preSnap(input, { motion, disguise, dc: coach(def, 'DC'), seed: psSeed });
+    // The quarterback may check out of a bad look into another game-plan play with the same personnel (one audible a snap).
+    const rule = audibleRule({ play: oc.play, box: presnap.look!.box, blockers: presnap.look!.blockers, protectors: presnap.look!.protectors, read: presnap.read, call: dc, shown: presnap.shown, sit });
+    if (rule && presnapRng.chance(audibleFreedom(coach(off, 'OC'), presnap.look!.qbAwareness, 0))) {
+      const to = audiblePlay(presnapRng, rule, oc.play, plans[off].offense, lib, coach(off, 'OC'), sit);
+      if (to) {
+        input = { ...input, play: to };
+        presnap = { ...preSnap(input, { motion: motion && to.formationId === oc.play.formationId && motionStillValid(motion, to) ? motion : null, disguise, dc: coach(def, 'DC'), seed: psSeed }), audible: { from: oc.play.name, to: to.name } };
+      }
+    }
+    const play = input.play;
     const r = simulatePlay({ ...input, presnap });
     addFatigue(r);
     const out = r.outcome, flags = [...r.flags, ...(pre ? [pre] : [])];
@@ -418,17 +430,18 @@ export function simulateGame(o: GameOptions): GameRecord {
       score = { side, kind: pts === 2 ? 'safety' : 'touchdown' };
     }
     // Usage and box score (a play wiped out by an accepted penalty still counts as a call).
-    const gain = out.yards, u = usage[off][oc.play.id] ?? { calls: 0, successes: 0 };
-    usage[off][oc.play.id] = { calls: u.calls + 1, successes: u.successes + (!accepted && isSuccess(before.down, before.distance, gain) ? 1 : 0) };
+    const gain = out.yards, u = usage[off][play.id] ?? { calls: 0, successes: 0 };
+    usage[off][play.id] = { calls: u.calls + 1, successes: u.successes + (!accepted && isSuccess(before.down, before.distance, gain) ? 1 : 0) };
     const du = usage[def][dc.id] ?? { calls: 0, successes: 0 };
     usage[def][dc.id] = { calls: du.calls + 1, successes: du.successes + (!accepted && !isSuccess(before.down, before.distance, gain) ? 1 : 0) };
     if (!accepted) tally(r, off, def);
     const firstDown = !accepted && next.possession === off && next.down === 1 && next.phase === 'scrimmage';
     if (firstDown) box[off].firstDowns++;
-    const summary = `${ordinal(before.down)} & ${before.distance} at ${spotText(losX)}: ${describe(r, names, oc.play.name)}${flags.length ? ` Flag: ${flags.map(f => f.foul).join(', ')} (${accepted ? 'accepted' : 'declined'}).` : ''}`;
+    const audibleText = presnap.audible ? `Audible: ${names.get(r.actors.find(a => a.id === 'O:QB')!.playerId)} checks from ${presnap.audible.from} to ${presnap.audible.to}. ` : '';
+    const summary = `${ordinal(before.down)} & ${before.distance} at ${spotText(losX)}: ${audibleText}${describe(r, names, play.name)}${flags.length ? ` Flag: ${flags.map(f => f.foul).join(', ')} (${accepted ? 'accepted' : 'declined'}).` : ''}`;
     const rec = encode(r, off, losX, summary);
-    rec.offenseCall = { id: oc.play.id, name: oc.play.name }; rec.defenseCall = { id: dc.id, name: dc.name };
-    rec.presnap = { ...(presnap.motion ? { motion: r.actors.findIndex(a => a.id === `O:${presnap.motion!.slot}`) } : {}), ...(presnap.shown ? { disguised: true } : {}), ...(presnap.protectionMiss ? { protectionMiss: true } : {}) };
+    rec.offenseCall = { id: play.id, name: play.name }; rec.defenseCall = { id: dc.id, name: dc.name };
+    rec.presnap = { ...(presnap.motion ? { motion: r.actors.findIndex(a => a.id === `O:${presnap.motion!.slot}`) } : {}), ...(presnap.shown ? { disguised: true } : {}), ...(presnap.protectionMiss ? { protectionMiss: true } : {}), ...(presnap.audible ? { audible: presnap.audible } : {}) };
     // Clock: the play's own seconds, then whether it keeps running to the next snap.
     const prevQ = s.quarter;
     s = next;

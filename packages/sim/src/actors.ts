@@ -13,6 +13,13 @@ export interface Actor extends Body {
   mem: Record<string, number | string | boolean | undefined | [number, number][]>;
 }
 const TIRED = 0.85;
+/** Position overall, cached per player: lineups are built several times a snap and sort by it. Ratings don't change during a game. */
+const OVR = new WeakMap<Player, Map<Position, number>>();
+export function ovr(p: Player, pos: Position): number {
+  let m = OVR.get(p); if (!m) OVR.set(p, (m = new Map()));
+  let v = m.get(pos); if (v === undefined) m.set(pos, (v = overall(p.ratings, pos)));
+  return v;
+}
 
 /** `tags`: the situation the actor plays in (weather footing lowers his speed limits). */
 export function makeActor(p: Player, side: Side, slot: string, x: number, y: number, fatigue: number, tags: readonly SituationTag[] = []): Actor {
@@ -27,7 +34,7 @@ function filler(team: Team, fatigue: ReadonlyMap<string, number>) {
   const used = new Set<string>(), byId = new Map(team.players.map(p => [p.id, p]));
   return (ids: readonly string[], pos: Position): Player => {
     const avail = ids.filter(id => id !== undefined && !used.has(id) && byId.has(id));
-    const fallback = [...team.players].filter(p => !used.has(p.id)).sort((a, b) => overall(b.ratings, pos) - overall(a.ratings, pos) || a.id.localeCompare(b.id)).map(p => p.id);
+    const fallback = [...team.players].filter(p => !used.has(p.id)).sort((a, b) => ovr(b, pos) - ovr(a, pos) || a.id.localeCompare(b.id)).map(p => p.id);
     const pool = avail.length > 0 ? avail : fallback;
     const id = pool.find(i => (fatigue.get(i) ?? 0) < TIRED) ?? pool[0];
     used.add(id);
@@ -77,7 +84,7 @@ export function defenseLineup(team: Team, front: Front, fatigue: ReadonlyMap<str
   for (const s of [...open].sort((a, b) => order(a) - order(b))) {
     const want = wantedPositions(s);
     const ranked = team.players.filter(p => !used.has(p.id) && want.includes(p.position))
-      .sort((a, b) => want.indexOf(a.position) - want.indexOf(b.position) || overall(b.ratings, b.position) - overall(a.ratings, a.position) || a.id.localeCompare(b.id));
+      .sort((a, b) => want.indexOf(a.position) - want.indexOf(b.position) || ovr(b, b.position) - ovr(a, a.position) || a.id.localeCompare(b.id));
     const p = take(ranked.map(x => x.id), want[0]); m.set(s.slot, p); used.add(p.id);
   }
   return new Map(front.slots.map(s => [s.slot, m.get(s.slot)!]));

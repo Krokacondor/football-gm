@@ -12,6 +12,13 @@ export interface Motion { slot: string; kind: 'across' | 'in'; to: { x: number; 
 export const MOTION_START = -1.8, MOTION_END = -0.15, ARC_X = -2.5;
 
 const EDGE = 25.5;
+/** Whether this slot may go in motion on this play: an eligible player who isn't the carrier, the fake back or the screen target; on a pass play one with a route, on a run a receiver. */
+export function mayMove(play: OffensePlay, slot: string): boolean {
+  if (!(ELIGIBLE as readonly string[]).includes(slot) || slot === play.run?.carrier || slot === play.screen?.target || (play.playAction && slot === 'RB')) return false;
+  return play.kind === 'run' ? !['RB', 'FB'].includes(slot) : !!play.routes?.[slot];
+}
+/** A motion still allowed after an audible to `play` (an across motion only on a pass). */
+export const motionStillValid = (m: Motion, play: OffensePlay) => mayMove(play, m.slot) && (m.kind === 'in' || play.kind === 'pass');
 const clear = (to: { x: number; y: number }, off: Alignment[], slot: string) => off.every(a => a.slot === slot || Math.hypot(a.x - to.x, a.y - to.y) >= 1.2);
 
 /**
@@ -21,9 +28,7 @@ const clear = (to: { x: number; y: number }, off: Alignment[], slot: string) => 
  */
 export function chooseMotion(rng: Rng, play: OffensePlay, off: Alignment[], losY: number, motionPref: number, hurry: boolean): Motion | null {
   if (hurry || !rng.chance(0.15 + 0.45 * motionPref / 100)) return null;
-  const banned = new Set<string>([play.run?.carrier ?? '', play.screen?.target ?? '', play.playAction ? 'RB' : '']);
-  const movers = off.filter(a => (ELIGIBLE as readonly string[]).includes(a.slot) && a.x < ON_LINE_X && !banned.has(a.slot)
-    && (play.kind === 'run' ? !['RB', 'FB'].includes(a.slot) : !!play.routes?.[a.slot]));
+  const movers = off.filter(a => a.x < ON_LINE_X && mayMove(play, a.slot));
   if (!movers.length) return null;
   const a = movers[rng.int(0, movers.length - 1)], d = a.y - losY;
   const across = (): Motion | null => {

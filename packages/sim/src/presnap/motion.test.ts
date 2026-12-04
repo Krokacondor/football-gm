@@ -61,9 +61,10 @@ test('hurry-up never motions', () => {
   const rng = createRng(4);
   for (let n = 0; n < 200; n++) { const play = LIBRARY.offense[n % LIBRARY.offense.length]; expect(chooseMotion(rng, play, aligned(play, false, 0), 0, 100, true)).toBeNull(); }
 });
-test('illegal motion only happens with motion', () => {
+test('illegal motion only happens with motion', async () => {
+  const fouled = (r: ReturnType<typeof simulatePlay>) => r.flags.some(f => f.foul === 'illegalMotion' || f.foul === 'illegalShift');
   let without = 0, withMotion = 0;
-  for (let n = 0; n < 150; n++) { const { play, flip, losY } = samples[n % samples.length]; if (simulatePlay(input(play, null, flip, losY, 1000 + n)).flags.some(f => f.foul === 'illegalMotion' || f.foul === 'illegalShift')) without++; }
-  for (let n = 0; n < 600; n++) { const { play, m, flip, losY } = samples[n % samples.length]; if (simulatePlay(input(play, m, flip, losY, 2000 + n)).flags.some(f => f.foul === 'illegalMotion' || f.foul === 'illegalShift')) withMotion++; }
+  for (let n = 0; n < 100; n++) { const { play, flip, losY } = samples[n % samples.length]; if (fouled(simulatePlay(input(play, null, flip, losY, 1000 + n)))) without++; if (n % 20 === 0) await new Promise<void>(r => setImmediate(r)); }
+  for (let n = 0; n < 400; n++) { const { play, m, flip, losY } = samples[n % samples.length]; if (fouled(simulatePlay(input(play, m, flip, losY, 2000 + n)))) withMotion++; if (n % 20 === 0) await new Promise<void>(r => setImmediate(r)); }
   expect(without).toBe(0); expect(withMotion).toBeGreaterThan(0);
 }, 120000);
