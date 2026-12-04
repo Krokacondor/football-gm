@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { generateLeague } from '@fgm/people';
-import { defenseLineup, offenseLineup, type Personnel } from './actors.js';
+import { defenseLineup, offenseLineup, ovr, type Personnel } from './actors.js';
 import { PERSONNEL_SLOTS } from './playbook/schema.js';
 import { trimToMinimums } from './testkit.js';
 import { CORE_LIBRARY } from './playbook/core.js';
@@ -23,7 +23,7 @@ test('defense lineups for base and nickel have 11 distinct players', () => {
 test('tired starters sit when a backup exists', () => {
   const t = L.teams[0], rb1 = t.depth.offense.RB[0];
   expect(offenseLineup(t, '11', new Map([[rb1, 0.9]])).get('RB')!.id).not.toBe(rb1);
-  expect(offenseLineup(t, '11', new Map([[rb1, 0.5]])).get('RB')!.id).toBe(rb1);
+  expect(offenseLineup(t, '11', new Map([[rb1, 0.05]])).get('RB')!.id).toBe(rb1);
 });
 
 test('offenseLineup fills every personnel group with 11 distinct players, even from a minimum roster', () => {
@@ -36,4 +36,32 @@ test('offenseLineup fills every personnel group with 11 distinct players, even f
     expect(new Set([...m.values()].map(x => x.id)).size).toBe(11);
     for (const pl of m.values()) expect(t.players).toContain(pl);
   }
+});
+
+describe('rotation', () => {
+  const t0 = L.teams.find(t => 'DT1' in t.depth.defense)!, front = CORE_LIBRARY.fronts.find(f => f.slots.some(s => s.slot === 'DT1') && f.slots.every(s => s.slot !== 'NT'))!;
+  const starter = t0.players.find(p => p.id === t0.depth.defense.DT1[0])!, o = ovr(starter, 'IDL');
+  const starters = new Set(Object.values(t0.depth.defense).map(ids => ids[0]));
+  const others = t0.players.filter(p => !starters.has(p.id)).sort((a, b) => ovr(b, 'IDL') - ovr(a, 'IDL'));
+  const close = others.find(p => ovr(p, 'IDL') >= o - 12 && ovr(p, 'IDL') <= o + 12)!, far = others.find(p => ovr(p, 'IDL') <= o - 20)!;
+  const withBackup = (b: string) => ({ ...t0, depth: { ...t0.depth, defense: { ...t0.depth.defense, DT1: [starter.id, b] } } });
+  test('a tired defensive tackle comes out for a close backup', () => {
+    expect(defenseLineup(withBackup(close.id), front, new Map([[starter.id, 0.2]])).get('DT1')!.id).toBe(close.id);
+    expect(defenseLineup(withBackup(close.id), front, new Map([[starter.id, 0.05]])).get('DT1')!.id).toBe(starter.id);
+  });
+  test('but not for one 20 points worse', () => {
+    expect(defenseLineup(withBackup(far.id), front, new Map([[starter.id, 0.2]])).get('DT1')!.id).toBe(starter.id);
+  });
+  test('the quarterback stays in at 0.9', () => {
+    const t = L.teams[0]; expect(offenseLineup(t, '11', new Map([[t.depth.offense.QB[0], 0.9]])).get('QB')!.id).toBe(t.depth.offense.QB[0]);
+  });
+  test('an empty depth list prefers a player with the position as a secondary', () => {
+    const t = L.teams.find(x => x.players.some(p => p.secondary.includes('FB')))!, sec = t.players.filter(p => p.secondary.includes('FB'));
+    const fb = offenseLineup({ ...t, depth: { ...t.depth, offense: { ...t.depth.offense, FB: [] } } }, '21', new Map()).get('FB')!;
+    expect(sec.map(p => p.id)).toContain(fb.id);
+  });
+  test('unavailable players are skipped', () => {
+    const t = L.teams[0], qb = t.depth.offense.QB[0];
+    expect(offenseLineup(t, '11', new Map(), new Set([qb])).get('QB')!.id).not.toBe(qb);
+  });
 });

@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { generateLeague } from '@fgm/people';
+import { ovr } from '../actors.js';
 import { LIBRARY } from '../playbook/library/index.js';
 import { weekOnePlans } from '../scrimmage.js';
 import { ST_LIBRARY } from '../special/library.js';
@@ -51,4 +52,16 @@ test('across 20 games: kickoffs, punts, field goals, a two-point try or safety, 
   expect(gs.some(g => g.plays.some(p => p.score?.kind === 'twoPoint' || p.score?.kind === 'safety'))).toBe(true);
   expect(gs.every(g => g.final.home + g.final.away > 0)).toBe(true);
   expect(gs.some(g => g.final.home > 0 && g.final.away > 0)).toBe(true);
+});
+
+test('rotation spreads defensive line snaps but not quarterback snaps', async () => {
+  // A team whose top tackle has a backup within 12 overall who doesn't start elsewhere.
+  const H = L.teams.find(t => { const d = t.depth.defense as Record<string, string[]>, by = new Map(t.players.map(p => [p.id, p])), starters = new Set(Object.values(d).map(x => x[0]));
+    return 'DT1' in d && d.DT1.slice(1).some(id => !starters.has(id) && ovr(by.get(id)!, 'IDL') >= ovr(by.get(d.DT1[0])!, 'IDL') - 12); })!, A = L.teams.find(t => t.id !== H.id)!;
+  const gs = await sims(3, s => simulateGame({ league: L, homeId: H.id, awayId: A.id, seed: 400 + s }));
+  for (const g of gs) {
+    const ran = (side: 'home' | 'away') => g.plays.filter(p => p.phase === 'scrimmage' && p.actors.length > 0 && p.offense === side).length;
+    const dt = (g.box.snaps[H.depth.defense.DT1[0]] ?? 0) / ran('away'), qb = (g.box.snaps[H.depth.offense.QB[0]] ?? 0) / ran('home');
+    expect(dt).toBeGreaterThanOrEqual(0.5); expect(dt).toBeLessThanOrEqual(0.9); expect(qb).toBe(1);
+  }
 });

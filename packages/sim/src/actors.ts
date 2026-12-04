@@ -29,14 +29,32 @@ export function makeActor(p: Player, side: Side, slot: string, x: number, y: num
   return a;
 }
 
-/** Fill slots from depth lists in order, skipping tired players when a fresher option exists, never using a player twice. */
-function filler(team: Team, fatigue: ReadonlyMap<string, number>) {
+/**
+ * The fatigue at which coaches rotate a fresh player in: linemen and backs early, quarterbacks and blockers up front almost never.
+ * On the engine's scale a lineman gains about 0.03 a snap, so 0.1 is three or four snaps into a series.
+ */
+export const ROTATE_AT: Record<Position, number> = { IDL: 0.105, EDGE: 0.12, RB: 0.12, FB: 0.15, LB: 0.165, WR: 0.165, TE: 0.165, CB: 0.195, S: 0.21,
+  QB: 0.95, OT: 0.95, OG: 0.95, C: 0.95, K: 0.95, P: 0.95, LS: 0.95 };
+
+/**
+ * Fill slots from depth lists in order, never using a player twice or one who is unavailable. A starter at his position's rotation
+ * fatigue gives way to the next fresher player within 12 overall; failing that, one past TIRED gives way to anyone fresher. An empty
+ * list falls back to players with the position as a secondary, then everyone, by overall.
+ */
+function filler(team: Team, fatigue: ReadonlyMap<string, number>, unavailable: ReadonlySet<string>) {
   const used = new Set<string>(), byId = new Map(team.players.map(p => [p.id, p]));
   return (ids: readonly string[], pos: Position): Player => {
-    const avail = ids.filter(id => id !== undefined && !used.has(id) && byId.has(id));
-    const fallback = [...team.players].filter(p => !used.has(p.id)).sort((a, b) => ovr(b, pos) - ovr(a, pos) || a.id.localeCompare(b.id)).map(p => p.id);
-    const pool = avail.length > 0 ? avail : fallback;
-    const id = pool.find(i => (fatigue.get(i) ?? 0) < TIRED) ?? pool[0];
+    const open = (id: string) => !used.has(id) && !unavailable.has(id);
+    const avail = ids.filter(id => id !== undefined && open(id) && byId.has(id));
+    const plays = (p: Player) => p.position === pos || p.secondary.includes(pos);
+    const fallback = () => team.players.filter(p => open(p.id))
+      .sort((a, b) => Number(plays(b)) - Number(plays(a)) || ovr(b, pos) - ovr(a, pos) || a.id.localeCompare(b.id)).map(p => p.id);
+    const pool = avail.length > 0 ? avail : fallback(), tired = (i: string) => fatigue.get(i) ?? 0, at = ROTATE_AT[pos] ?? 0.95;
+    let id = pool[0];
+    if (tired(id) >= at) {
+      const floor = ovr(byId.get(id)!, pos) - 12;
+      id = pool.slice(1).find(i => tired(i) < at && ovr(byId.get(i)!, pos) >= floor) ?? (tired(id) >= TIRED ? pool.find(i => tired(i) < TIRED) ?? id : id);
+    }
     used.add(id);
     return byId.get(id)!;
   };
@@ -46,8 +64,8 @@ const FILL_ORDER = ['RB', 'X', 'Z', 'H', 'H2', 'H3', 'Y', 'Y2', 'Y3', 'FB'];
 const PRIMARY: Record<string, 'WR1' | 'WR2' | 'WR3' | 'TE1' | 'TE2'> = { X: 'WR1', Z: 'WR2', H: 'WR3', Y: 'TE1', Y2: 'TE2' };
 
 /** QB and line, then the personnel group's skill slots from their depth lists; any gap falls back to the best player for that role. */
-export function offenseLineup(team: Team, personnel: Personnel, fatigue: ReadonlyMap<string, number>): Map<string, Player> {
-  const d = team.depth.offense, take = filler(team, fatigue), m = new Map<string, Player>();
+export function offenseLineup(team: Team, personnel: Personnel, fatigue: ReadonlyMap<string, number>, unavailable: ReadonlySet<string> = new Set()): Map<string, Player> {
+  const d = team.depth.offense, take = filler(team, fatigue, unavailable), m = new Map<string, Player>();
   const uniq = (ids: string[]) => ids.filter((id, i, a) => a.indexOf(id) === i);
   const wr = uniq([...d.WR1, ...d.WR2, ...d.WR3]), te = uniq([...d.TE1, ...d.TE2]);
   m.set('QB', take(d.QB, 'QB'));
@@ -73,8 +91,8 @@ function wantedPositions(s: Front['slots'][number]): Position[] {
 }
 
 /** A slot draws from the depth chart only when the chart's player at that name plays the position the front wants there; the rest take the best available player at the wanted positions. No player is used twice. */
-export function defenseLineup(team: Team, front: Front, fatigue: ReadonlyMap<string, number>): Map<string, Player> {
-  const d = team.depth.defense, take = filler(team, fatigue), m = new Map<string, Player>();
+export function defenseLineup(team: Team, front: Front, fatigue: ReadonlyMap<string, number>, unavailable: ReadonlySet<string> = new Set()): Map<string, Player> {
+  const d = team.depth.defense, take = filler(team, fatigue, unavailable), m = new Map<string, Player>();
   const is34 = 'NT' in d, used = new Set<string>();
   const chartPos = (slot: string): Position | undefined => (is34 && (slot === 'LE' || slot === 'RE') ? 'IDL' : SLOT_POS[slot]);
   const charted = front.slots.filter(s => s.slot in d && chartPos(s.slot) === wantedPositions(s)[0]), open = front.slots.filter(s => !charted.includes(s));
@@ -83,7 +101,7 @@ export function defenseLineup(team: Team, front: Front, fatigue: ReadonlyMap<str
   const order = (s: Front['slots'][number]) => (s.role === 'EDGE' || (s.role === 'DL' && s.technique >= 5) ? 0 : 1);
   for (const s of [...open].sort((a, b) => order(a) - order(b))) {
     const want = wantedPositions(s);
-    const ranked = team.players.filter(p => !used.has(p.id) && want.includes(p.position))
+    const ranked = team.players.filter(p => !used.has(p.id) && !unavailable.has(p.id) && want.includes(p.position))
       .sort((a, b) => want.indexOf(a.position) - want.indexOf(b.position) || ovr(b, b.position) - ovr(a, a.position) || a.id.localeCompare(b.id));
     const p = take(ranked.map(x => x.id), want[0]); m.set(s.slot, p); used.add(p.id);
   }

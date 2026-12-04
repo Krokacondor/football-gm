@@ -31,6 +31,8 @@ export interface PlayInput {
   wind?: Wind;
   /** What was settled before the snap (motion, disguise, reads, audibles); replayed, never re-rolled. */
   presnap?: PreSnap;
+  /** Players who can't play (injured): the lineups skip them. */
+  unavailable?: ReadonlySet<string>;
   /** Crowd noise against the offense, 0..1 (the home crowd when the visitors have the ball). */
   crowd?: number;
 }
@@ -80,7 +82,7 @@ export function buildWorld(i: PlayInput): World {
   const disguise = (real: Alignment[], look: Alignment[]) => real.map(a => (dbRole(a.slot) ? { slot: a.slot, ...disguisedSpot(look.find(l => l.slot === a.slot)!, a) } : a));
   const start = shown ? disguise(def, alignDefense(front, { ...i.call, shell: shown }, off, ranks, i.losY)) : def;
   const defPre = shown ? disguise(preRaw, alignDefense(front, { ...i.call, shell: shown }, offPre, receiverRanks(offPre, i.losY), i.losY)) : preRaw;
-  const oLine = offenseLineup(i.offense, formation.personnel, i.fatigue), dLine = defenseLineup(i.defense, front, i.fatigue);
+  const oLine = offenseLineup(i.offense, formation.personnel, i.fatigue, i.unavailable), dLine = defenseLineup(i.defense, front, i.fatigue, i.unavailable);
   const tags = situationTags(i);
   const actors = [
     ...off.map(a => makeActor(oLine.get(a.slot)!, 'O', a.slot, a.x, a.y, i.fatigue.get(oLine.get(a.slot)!.id) ?? 0, tags)),
@@ -196,10 +198,10 @@ export function simulatePlay(input: PlayInput): PlayResult {
   if (!w.dead) { w.dead = 'timeout'; w.deadAt = Math.min(w.t, MAX_PLAY_SECONDS); }
   const deadAt = w.deadAt;
   while (w.t < deadAt + POST_WHISTLE) { stepWorld(w); frames.push(snap(w, w.t - DT)); }
-  const fatigueGain: Record<string, number> = {};
+  const fatigueGain: Record<string, number> = {}, heat = w.tags.includes('hotWeather') ? 1.15 : 1;
   for (const a of w.actors) {
     const base = LINEMEN.has(a.pos) ? 0.035 : 0.03 + 0.004 * (sprint.get(a.id) ?? 0);
-    fatigueGain[a.playerId] = base * (1.4 - effective(a, 'stamina', { tags: w.tags }) / 100);
+    fatigueGain[a.playerId] = heat * base * (1.4 - effective(a, 'stamina', { tags: w.tags }) / 100);
   }
   return { actors: w.actors, frames, events: w.events, checks: w.log.items, outcome: outcomeOf(w, input), deadAt, fatigueGain, flags: (w.shared.flags as Flag[] | undefined) ?? [] };
 }

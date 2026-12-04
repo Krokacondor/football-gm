@@ -48,7 +48,9 @@ export interface PlayerLine { side: Side; name: string; att: number; comp: numbe
 export interface GameRecord extends Recording {
   format: 2; plays: GamePlayRecord[]; final: { home: number; away: number };
   usage: Record<Side, UsageSummary>;
-  box: { home: TeamBox; away: TeamBox; passing: Record<string, PlayerLine>; rushing: Record<string, PlayerLine>; receiving: Record<string, PlayerLine> };
+  box: { home: TeamBox; away: TeamBox; passing: Record<string, PlayerLine>; rushing: Record<string, PlayerLine>; receiving: Record<string, PlayerLine>;
+    /** Scrimmage snaps played, by player id. */
+    snaps: Record<string, number> };
   decisions: { t: number; side: Side; kind: string; note: string }[];
   /** Where the game was played and its conditions. */
   site: HomeSite; weather: Weather;
@@ -88,7 +90,7 @@ export function simulateGame(o: GameOptions): GameRecord {
   const presnapRng = createRng(o.seed).fork('presnap');
   const fatigue = new Map<string, number>();
   const usage: Record<Side, UsageSummary> = { home: {}, away: {} };
-  const box: GameRecord['box'] = { home: emptyBox(), away: emptyBox(), passing: {}, rushing: {}, receiving: {} };
+  const box: GameRecord['box'] = { home: emptyBox(), away: emptyBox(), passing: {}, rushing: {}, receiving: {}, snaps: {} };
   const plays: GamePlayRecord[] = [], decisions: (GameRecord['decisions'][number] & { at: number })[] = [];
   const lastTempo: Partial<Record<Side, Tempo>> = {};
   // What each defense has seen of the other offense this game (calls by formation), and its scouting report going in.
@@ -113,7 +115,10 @@ export function simulateGame(o: GameOptions): GameRecord {
   windNote(s.possession);
   const teamName = (side: Side) => T[side].nickname;
   const newDriveCheck = () => { if (s.phase === 'scrimmage' && s.possession !== lastPossession) { lastPossession = s.possession; drive++; losY = 0; for (const [k, v] of fatigue) fatigue.set(k, v * 0.6); } };
-  const addFatigue = (r: PlayResult) => { for (const [id, g] of Object.entries(r.fatigueGain)) fatigue.set(id, Math.min(1, (fatigue.get(id) ?? 0) + g)); };
+  // Players on the field tire. They get it back between series (×0.6) and at halftime (×0.25), so a starter rotated out sits the rest of the series.
+  const addFatigue = (r: PlayResult) => {
+    for (const [id, g] of Object.entries(r.fatigueGain)) fatigue.set(id, Math.min(1, (fatigue.get(id) ?? 0) + g));
+  };
 
   /** Push a record with the game fields; its gap is settled when the next snap is known. */
   const push = (rec: PlayRecord, x: { phase: PlayPhase; before: GameState; flags?: GamePlayRecord['flags']; gap: GapKind; score?: PlayRecord['score'] }) => {
@@ -141,6 +146,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     // Overtime opens with its own coin toss (NFL 16-1-2): the visitors call it, the winner receives.
     const otReceiver: Side | undefined = q === 4 && tied ? (rng.chance(0.5) ? 'home' : 'away') : undefined;
     s = nextPeriod(s, { otReceiver });
+    if (q === 2) for (const [k, v] of fatigue) fatigue.set(k, v * 0.25);   // halftime
     if (otReceiver) note(otReceiver, 'coinToss', `${teamName(otReceiver)} win the overtime coin toss and will receive.`);
     if (s.phase !== 'end') { period++; homeDir = period % 2 === 1 ? (-homeDir as 1 | -1) : period === 2 ? chooseGoal(other(s.kickoffTo), false) : rng.chance(0.5) ? 1 : -1; if (period === 2) windNote(other(s.kickoffTo)); }
     marker(s.phase === 'end' ? 'quarter' : q === 2 ? 'half' : 'quarter', s.phase === 'end' ? 'Final.' : q === 2 ? 'Halftime.' : q === 4 ? 'End of regulation: overtime.' : `End of the ${ordinal(q)} quarter.`);
@@ -439,6 +445,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     presnap = { ...presnap, defense: { check: defCheck, alert: alertKind ? { player: caller.id, kind: alertKind } : null, rotation } };
     const play = input.play;
     const r = simulatePlay({ ...input, presnap });
+    for (const a of r.actors) box.snaps[a.playerId] = (box.snaps[a.playerId] ?? 0) + 1;
     const tf = (tendency[def][play.formationId] ??= { run: 0, pass: 0, screen: 0 });
     tf[play.screen ? 'screen' : play.kind]++;
     addFatigue(r);
