@@ -1,0 +1,49 @@
+# Builds the game viewer with freshly simulated games and publishes it to GitHub Pages.
+name: Viewer demo
+
+on:
+  push:
+    branches: [main, p1e-calibration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Simulate the demo games
+        run: |
+          R=packages/viewer/public/recordings
+          npm run lab -- game --seed 7 --out $R/game.json
+          npm run lab -- game --seed 11 --weather rain --out $R/rain.json
+          npm run lab -- game --seed 12 --weather snow --out $R/snow.json
+          npm run lab -- scrimmage --out $R/scrimmage.json
+      - name: Build the viewer
+        run: npx vite build packages/viewer --base ./ --outDir "$GITHUB_WORKSPACE/_site" --emptyOutDir
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

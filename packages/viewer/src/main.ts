@@ -20,7 +20,7 @@ let rec: Recording, t = 0, speed = 1, playing = true, cam = { x: 30 }, last = 0,
 let shownPlay = -1, shownChecks = -1, shownPbp = -1;
 
 async function load(): Promise<void> {
-  const name = new URLSearchParams(location.search).get('rec') ?? 'recordings/scrimmage.json';
+  const name = new URLSearchParams(location.search).get('rec') ?? 'recordings/game.json';
   try {
     const res = await fetch(name);
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
