@@ -37,4 +37,5 @@ describe.runIf(!!process.env.FGM_CAL)('calibration gate', () => {
   }, 3_600_000);
   test('the run completes', () => { expect(rows.length).toBeGreaterThan(0); });
   describe('protection', () => { test('sacks, sack rate and scrambles in band', () => checkArea('protection')); });
+  describe('run', () => { test('yards per carry, stuffs, 20+ runs and fumbles lost in band', () => checkArea('run')); });
 });

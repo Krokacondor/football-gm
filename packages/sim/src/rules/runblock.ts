@@ -91,7 +91,10 @@ export function runBlockRules(concept: RunConcept, aimY: number, off: Alignment[
     const lateral = concept === 'outsideZone' || concept === 'toss' ? 0.85 : 0.6;
     for (let i = 0; i < line.length; i++) {
       const l = line[i];
-      const covered = dl.filter(d => !usedDl.has(d.slot) && s * (d.y - l.y) >= -0.6 && s * (d.y - l.y) < 1.8).sort((a, b) => Math.abs(a.y - l.y) - Math.abs(b.y - l.y))[0];
+      // On outside zone and toss the play-side tackle reaches the widest edge within 3.2 yd; the guard takes the man over the tackle.
+      const reach = i === 0 && lateral > 0.8;
+      const covered = dl.filter(d => !usedDl.has(d.slot) && s * (d.y - l.y) >= -0.6 && s * (d.y - l.y) < (reach ? 3.2 : 1.8))
+        .sort((a, b) => (reach ? s * (b.y - a.y) : Math.abs(a.y - l.y) - Math.abs(b.y - l.y)))[0];
       if (covered) { usedDl.add(covered.slot); out.push({ blocker: l.slot, kind: 'run', target: covered.slot, dir: [0.8, s * lateral] }); continue; }
       const neighbour = out.find(b => b.blocker === line[i - 1]?.slot && b.kind === 'run' && b.target && dl.some(d => d.slot === b.target));
       const lb = nearestLb(l.y + s * 1.5, usedLb);
@@ -100,6 +103,22 @@ export function runBlockRules(concept: RunConcept, aimY: number, off: Alignment[
     }
     const fb = off.find(a => a.slot === 'FB');
     if (fb) { const lb = nearestLb(aimAbs, usedLb); if (lb) usedLb.add(lb.slot); out.push({ blocker: 'FB', kind: 'lead', target: lb?.slot, dir: [0.9, s * 0.3] }); }
+  }
+  // Backside cut-off (zone reach-and-cut, gap hinge): the backside tackle takes a down lineman just outside him instead of climbing,
+  // so the backside end can't run the play down from behind. The linebacker he gives up is left for a tight end or the cutback.
+  if (concept !== 'sneak') {
+    const bt = line[line.length - 1], cur = out.find(b => b.blocker === bt.slot);
+    const edge = dl.filter(d => !usedDl.has(d.slot) && s * (d.y - bt.y) < 0 && s * (d.y - bt.y) > -3.5).sort((a, b) => Math.abs(a.y - bt.y) - Math.abs(b.y - bt.y))[0];
+    const onLb = cur?.kind === 'run' && !(cur.target && dl.some(d => d.slot === cur.target));
+    if (cur && edge && (onLb || cur.kind === 'double')) {
+      if (cur.kind === 'double') {   // break the double: the partner blocks the tackle alone and nobody climbs
+        const partner = out.find(b => b !== cur && b.kind === 'double' && b.target === cur.target), lb = partner?.climbTo ?? cur.climbTo;
+        if (lb) usedLb.delete(lb);
+        if (partner) { partner.kind = 'run'; partner.climbTo = undefined; }
+        cur.kind = 'run'; cur.climbTo = undefined;
+      } else if (cur.target) usedLb.delete(cur.target);
+      cur.target = edge.slot; cur.dir = [0.75, -s * 0.65]; usedDl.add(edge.slot);
+    }
   }
   if (concept === 'draw' || concept === 'qbDraw') for (const b of out) if (OL.includes(b.blocker)) b.setUntil = 0.6;
   // Tight ends: block the nearest unblocked man on their side; receivers stalk the nearest defensive back.

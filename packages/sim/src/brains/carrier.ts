@@ -7,13 +7,23 @@ import { runBlockOutcome } from './blocking.js';
 import { ballThreat, chase, go, qbOf, runCarrierOf, slow } from './common.js';
 import { drivenByBlock } from './rush.js';
 
+/** Seconds after the handoff the back runs the scripted path; then how strongly vision still pulls him to the designed hole while behind the line. */
+export const AIM_COMMIT = 0.3, AIM_PULL = 1.2;
 /** Ball-carrier vision: sample headings, score progress against threats, turn at a rate set by vision and agility. */
 export const carrier: Brain = (self, w) => {
-  if (self.mem.wrap !== undefined) { const k = Math.exp(-5 / 30); self.vx = self.vx * k + (self.side === 'O' ? 0.4 : -0.4) / 30; self.vy *= k; return; }
+  if (self.mem.wrap !== undefined) {
+    // Wrapped up: momentum dies at the wrap's decay rate while he keeps driving toward the goal (contact.ts wrapPhysics).
+    const k = Math.exp(-(self.mem.wrapDecay as number ?? 5) / 30), drive = (self.mem.wrapDrive as number ?? 0.4) * (self.side === 'O' ? 1 : -1);
+    self.vx = self.vx * k + drive / 30; self.vy *= k; return;
+  }
   const aim = self.mem.aim as [number, number][] | undefined;
   if (aim && aim.length && self.x < -1.5) {
-    const [ax, ay] = aim[0]; go(self, w, ax, ay, { arrive: false, k: aim.length > 1 ? 0.62 : 0.72 });
-    if (Math.hypot(self.x - ax, self.y - ay) < 1) aim.shift();
+    if (Math.hypot(self.x - aim[0][0], self.y - aim[0][1]) < 1) aim.shift();
+  }
+  // Behind the line he presses the designed hole: scripted through the mesh, then vision with a pull toward the aim point (plan E).
+  const pressing = !!aim && aim.length > 0 && self.x < -1.5;
+  if (pressing && w.t - (self.mem.since as number ?? 0) < AIM_COMMIT) {
+    const [ax, ay] = aim![0]; go(self, w, ax, ay, { arrive: false, k: aim!.length > 1 ? 0.62 : 0.72 });
     self.mem.head = Math.atan2(self.vy, Math.max(0.1, self.vx));
     return;
   }
@@ -45,6 +55,7 @@ export const carrier: Brain = (self, w) => {
       }
     }
     s -= Math.abs(angleDiff(ang, head)) * 0.55;
+    if (pressing) s -= Math.abs(angleDiff(ang, Math.atan2(aim![0][1] - self.y, aim![0][0] - self.x))) * AIM_PULL;
     if (s > best) { best = s; bestA = ang; }
   }
   const turn = 0.12 * (0.7 + effective(self, 'vision', ctx) / 200 + effective(self, 'agility', ctx) / 400);

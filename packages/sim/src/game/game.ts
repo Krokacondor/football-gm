@@ -585,6 +585,8 @@ export function simulateGame(o: GameOptions): GameRecord {
     else if (s.clock === 0 && !s.untimedDown) endPeriodIfDue();
     else snap();
   }
+  // An overtime score ends the game from score.ts (otCheck), not at a period break: close it here.
+  if (s.phase === 'end' && plays.at(-1)?.summary !== 'Final.') marker('quarter', 'Final.');
 
   // A hurry-up or the race to spike lasts until the furthest player has reached his spot in the next formation.
   plays.forEach((p, i) => {

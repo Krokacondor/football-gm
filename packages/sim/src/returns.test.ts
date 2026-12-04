@@ -16,7 +16,8 @@ test('fumbles leave a loose ball that someone recovers', async () => {
   const rs = (await sims(1500, s => runOn(LIBRARY, 'gun-trips/iz', '43-over/c3', s))).filter(r => r.events.some(e => e.kind === 'fumble'));
   expect(rs.length).toBeGreaterThan(2);
   for (const r of rs) { expect(r.events.some(e => e.kind === 'recovery')).toBe(true); expect(['fumble', 'tackle', 'outOfBounds', 'touchdown']).toContain(r.outcome.end); }
-  for (const r of rs.filter(r => r.outcome.possessionChange)) expect(r.outcome.returnSpot).toBeGreaterThanOrEqual(1);
+  // A scoop-and-score has no return spot (as with interceptions returned for a touchdown).
+  for (const r of rs.filter(r => r.outcome.possessionChange && r.outcome.scoredBy !== 'defense')) expect(r.outcome.returnSpot).toBeGreaterThanOrEqual(1);
 });
 // Ruling: the plan's run-from-the-1 scenario gains 1–2 yards nearly every time; a dropback from the 2 against a 7-man rush gives sacks in the end zone.
 test('a carrier downed behind his own goal line is a safety', () => {

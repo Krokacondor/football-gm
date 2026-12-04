@@ -10,6 +10,10 @@ import { go, qbOf, sideOf, slow } from './common.js';
 
 type Tags = readonly SituationTag[];
 /** Pass-block hold time (plan E): seconds a blocker holds at an even matchup, per point of margin, help bonus, and the contest noise. */
+/** Run-block outcome (plan E): drive yards at an even matchup and per point of margin; seconds before the defender sheds. */
+/** Blocker's edge in the near-ball shed check (plan E). */
+export const RUN_HOLD_NEAR = 12, STALK_HOLD_NEAR = -4;
+export const RUN_DRIVE_BASE = 1.3, RUN_SHED_BASE = 1.5, RUN_SHED_SLOPE = 0.03;
 export const PASS_HOLD_BASE = 4.0, PASS_HOLD_SLOPE = 0.045, PASS_HOLD_HELP = 1.1, PASS_BLOCK_NOISE = 10;
 export function passBlockOutcome(rng: Rng, blocker: Actor, rusher: Actor, help: boolean, tags: Tags) {
   const bt = { tags: [...tags, 'passPro' as const] }, rt = { tags: [...tags, 'passRush' as const] };
@@ -24,7 +28,7 @@ export function runBlockOutcome(rng: Rng, blocker: Actor, defender: Actor, tags:
   const bVal = 0.6 * effective(blocker, 'runBlock', bt) + 0.4 * effective(blocker, 'strength', bt);
   const dVal = 0.6 * effective(defender, 'blockShedding', dt) + 0.4 * effective(defender, 'strength', dt);
   const margin = opposed(rng, bVal, dVal, 10);
-  return { margin, drive: clamp(1.3 + 0.03 * margin, -0.9, 2.8), shedAfter: clamp(1.5 + 0.03 * margin + rng.normal(0, 0.3), 0.35, 3.4) };
+  return { margin, drive: clamp(RUN_DRIVE_BASE + 0.03 * margin, -0.9, 2.8), shedAfter: clamp(RUN_SHED_BASE + RUN_SHED_SLOPE * margin + rng.normal(0, 0.3), 0.35, 4) };
 }
 
 const myBlock = (w: World, a: Actor) => w.blocks.find(b => b.blocker === a.slot && !b.done);
@@ -92,7 +96,7 @@ export const runBlock: Brain = (self, w) => {
   if (near && w.t >= (self.mem.shedRetry as number ?? 0)) {
     self.mem.shedRetry = w.t + 0.5;
     const ctx = { tags: [...w.tags, 'runDefense' as const] };
-    const stalk = b.kind === 'stalk', bonus = stalk ? -4 : 6;   // receivers' stalk blocks are easier to shed than linemen's
+    const stalk = b.kind === 'stalk', bonus = stalk ? STALK_HOLD_NEAR : RUN_HOLD_NEAR;   // receivers' stalk blocks are easier to shed than linemen's
     const m = opposed(w.rng, effective(d, stalk ? 'tackling' : 'blockShedding', ctx), effective(self, 'runBlock', { tags: [...w.tags, 'runBlock' as const] }) + bonus, 10);
     if (m > 0) b.shedAt = w.t;
   }

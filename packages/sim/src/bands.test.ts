@@ -22,6 +22,10 @@ test('sacks under 11% of dropbacks, interceptions ≤ 5% of attempts, throwaways
 test('protection (plan E): on core plays, sacks under 4% of dropbacks and throwaways under 5%', () => {
   for (const x of [s, s2]) { expect(x.pass.sackRate).toBeLessThan(0.04); expect(x.pass.throwawayRate).toBeLessThan(0.05); }
 });
+// Isolated core runs on 1st-and-10 measure 5.8–6.2 per carry with 11% stuffs (plan E); games sit at 4.2 and 19% and are gated in lab.
+test('run game (plan E): on core plays, 4.5–7.0 yards per carry, stuffs 7–20%, 20+ yard runs under 5%', () => {
+  for (const x of [s, s2]) { expect(x.rush.ypc).toBeGreaterThan(4.5); expect(x.rush.ypc).toBeLessThan(7.0); expect(x.rush.stuffRate).toBeGreaterThan(0.07); expect(x.rush.stuffRate).toBeLessThan(0.2); expect(x.rush.long20Rate).toBeLessThan(0.05); }
+});
 test('targets spread: no slot gets more than 80% of targets on a pass play with 4+ routes (no checkdown monopoly)', () => {
   for (const [play, shares] of Object.entries(s.targets)) for (const [slot, share] of Object.entries(shares)) expect(share, `${play} ${slot}`).toBeLessThanOrEqual(0.8);
   for (const x of [s, s2]) expect(Math.max(...Object.values(x.targets['verts-2x2'] ?? {}).concat(0))).toBeLessThan(0.6);

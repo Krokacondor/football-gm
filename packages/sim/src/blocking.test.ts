@@ -103,3 +103,20 @@ test('max protection holds up far better than before against a seven-man rush', 
   const rs = range(100).map(s => runOn(LIBRARY, 'i-off-strong/max-sluggo', '34-odd/zero-max', s));
   expect(rs.filter(r => r.outcome.end === 'sack').length / rs.length).toBeLessThan(0.5);
 }, 120000);
+test('backside cut-off: the nearest down lineman on or just outside the backside tackle is blocked on zone and gap runs (plan E)', () => {
+  for (const is34 of [false, true]) for (const [playId, concept] of [['iz-gun', 'insideZone'], ['oz-sb', 'outsideZone'], ['power-i', 'power']] as const) for (const aim of [2, -2]) {
+    const s = setup(playId, 'c3-sky', is34), a = runBlockRules(concept, aim, s.off, s.def), sign = Math.sign(aim);
+    const bt = s.off.find(o => o.slot === (aim > 0 ? 'LT' : 'RT'))!;
+    const edge = s.def.filter(d => d.x < 2.5 && sign * (d.y - bt.y) <= 0 && sign * (d.y - bt.y) > -3.5).sort((x, y) => Math.abs(x.y - bt.y) - Math.abs(y.y - bt.y)).slice(0, 1);
+    expect(edge.length).toBe(1);
+    for (const d of edge) expect(a.some(b => b.target === d.slot), `${playId} ${is34 ? '3-4' : '4-3'} aim ${aim}: ${d.slot}`).toBe(true);
+  }
+});
+test('outside zone and toss: the play-side tackle reaches a wide edge up to 3.2 yd outside him (plan E)', () => {
+  for (const is34 of [false, true]) for (const concept of ['outsideZone', 'toss'] as const) for (const aim of [6, -6]) {
+    const s = setup('iz-gun', 'c3-sky', is34), a = runBlockRules(concept, aim, s.off, s.def), sign = Math.sign(aim);
+    const pt = s.off.find(o => o.slot === (aim > 0 ? 'RT' : 'LT'))!;
+    for (const d of s.def.filter(x => x.x < 2.5 && sign * (x.y - pt.y) > 1.8 && sign * (x.y - pt.y) < 3.2))
+      expect(a.some(b => b.target === d.slot), `${concept} ${is34 ? '3-4' : '4-3'} aim ${aim}: ${d.slot}`).toBe(true);
+  }
+});

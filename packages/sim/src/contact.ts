@@ -7,9 +7,25 @@ import { effective, type RatingCtx } from './ratings.js';
 import { slow } from './brains/common.js';
 import { foulCheck } from './game/penalties.js';
 
+/** Base chance a square tackle lands between equal players (plan E: NFL charting misses about one tackle in eight); sacks keep the base plan E's protection pass calibrated against. */
+export const TACKLE_BASE = 1.03, SACK_TACKLE_BASE = 0.85;
+/** Chance lost per yard a lunging tackler is beyond arm's length (1.05 yd). */
+export const LUNGE_PENALTY = 0.15, SACK_LUNGE_PENALTY = 0.6;
 export function tackleChance(tackler: Actor, carrier: Actor, helpers: number, closing: number, engaged: boolean, hits: number, sack: boolean, ctx: RatingCtx): number {
   const evade = closing > 7 ? effective(carrier, 'power', ctx) : effective(carrier, 'elusiveness', ctx);
-  return clamp(0.85 + 0.008 * (effective(tackler, 'tackling', ctx) - evade) + 0.14 * helpers + (sack ? 0.12 : 0) - (closing > 11 ? 0.1 : 0) - (engaged ? 0.25 : 0) + 0.1 * (hits - 1), 0.15, 0.97);
+  const x = (sack ? SACK_TACKLE_BASE : TACKLE_BASE) + 0.008 * (effective(tackler, 'tackling', ctx) - evade) + 0.14 * helpers + (sack ? 0.12 : 0) - (closing > 11 ? 0.1 : 0) - (engaged ? 0.25 : 0) + 0.1 * (hits - 1);
+  return clamp(sack ? x : softCeiling(x), 0.15, 0.97);
+}
+/** Above 0.8 the chance bends smoothly toward 0.97 instead of hitting a wall, so a better tackler still tackles better near the top. */
+const softCeiling = (x: number) => (x <= 0.8 ? x : 0.97 - 0.17 * Math.exp(-(x - 0.8) / 0.17));
+/**
+ * After the wrap (plan E): how fast the carrier's momentum dies (per second) and how hard he keeps driving forward (yd/s²),
+ * from his power against the tackler's hit power. A strong back falls forward for the extra yard; a big hit stops him.
+ */
+export const WRAP_DECAY_BASE = 2.4, WRAP_DECAY_SLOPE = 0.06, WRAP_DRIVE_BASE = 1.2, WRAP_DRIVE_SLOPE = 0.04;
+export function wrapPhysics(carrier: Actor, tackler: Actor, ctx: RatingCtx): { decay: number; drive: number } {
+  const edge = effective(carrier, 'power', ctx) - effective(tackler, 'hitPower', ctx);
+  return { decay: clamp(WRAP_DECAY_BASE - WRAP_DECAY_SLOPE * edge, 1.5, 7), drive: clamp(WRAP_DRIVE_BASE + WRAP_DRIVE_SLOPE * edge, 0, 3) };
 }
 export const fumbleChance = (carrier: Actor, ctx: RatingCtx) => 0.012 * (1 + (60 - effective(carrier, 'ballSecurity', ctx)) / 40);
 
@@ -34,10 +50,11 @@ export function attemptTackles(w: World): void {
     c.mem.hits = hits;
     const ctx: RatingCtx = { tags: [...w.tags, 'afterContact', 'openField'] };
     const reach = Math.hypot(d.x - c.x, d.y - c.y);
-    const p = Math.max(0.1, tackleChance(d, c, helpers, closing, engaged, hits, sack, ctx) - Math.max(0, reach - 1.05) * 0.6), ok = w.rng.chance(p);
+    const p = Math.max(0.1, tackleChance(d, c, helpers, closing, engaged, hits, sack, ctx) - Math.max(0, reach - 1.05) * (sack ? SACK_LUNGE_PENALTY : LUNGE_PENALTY)), ok = w.rng.chance(p);
     w.log.add({ kind: 'tackle', actors: [d.id, c.id], inputs: { helpers, closing: Math.round(closing) }, chance: p, ok: !ok, outcome: ok ? (sack ? 'sack' : 'brings the carrier down') : 'missed tackle' });
     if (ok) {
       c.mem.wrap = w.t; c.mem.tackler = d.id; d.mem.wrapping = c.id;
+      if (!sack) { const wp = wrapPhysics(c, d, ctx); c.mem.wrapDecay = wp.decay; c.mem.wrapDrive = wp.drive; }
       // From behind, a hand can catch the face mask.
       if ((d.x - c.x) * c.vx + (d.y - c.y) * c.vy < 0) foulCheck(w, 'faceMask', d, 0.01);
       if (sack) { w.carrier = c; c.mem.since = w.t; c.mem.sacked = true; }

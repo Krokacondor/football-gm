@@ -19,12 +19,14 @@ export function prepareCoverage(w: World): void {
     const role = (w.shared.front as Front).slots.find(s => s.slot === d.slot)?.role;
     // Seconds after the snap a defender recognises a run: linebackers fast, box safeties next, deep defenders last.
     const rr = effective(d, 'runRecognition', { tags: [...w.tags, 'runDefense'] });
-    const box = d.x < 10.5, base = role === 'LB' || role === 'EDGE' ? 1.25 : box ? 1.7 : 2.2;
+    const box = d.x < 10.5, base = role === 'LB' || role === 'EDGE' ? 1.25 : box ? 1.7 : DEEP_RUN_READ;
     if (w.play?.playAction && (role === 'LB' || (role === 'S' && d.x <= 9)) && c?.kind !== 'rush') readFake(w, d);
     d.mem.runRead = clamp(base - 0.006 * rr + w.rng.normal(0, 0.15), 0.45, 2.6) + (isDraw(w) ? 0.5 : 0);
     if (alert) alertEffect(d, alert);
   }
 }
+/** Seconds (before the rating term) for a deep defender to recognise a run (plan E). */
+export const DEEP_RUN_READ = 1.6;
 type Alert = { kind: 'run' | 'pass' | 'screen'; correct: boolean };
 /** A pre-snap alert moves every defender's reads: earlier when it was right, later when it was wrong. */
 function alertEffect(d: Actor, a: Alert): void {
