@@ -73,7 +73,7 @@ export async function runSeason(i: { league: League; weeks: number; seed: number
   for (let week = 1; week <= i.weeks; week++) {
     for (const [k, [h, a]] of pairings(ids, week).entries()) {
       const H = team(h), A = team(a);
-      const g = simulateGame({ league: L, homeId: h, awayId: a, seed: i.seed * 100003 + week * 101 + k, plans: { home: planFor(H, A, week), away: planFor(A, H, week) }, week });
+      const g = simulateGame({ league: L, homeId: h, awayId: a, seed: i.seed * 100003 + week * 101 + k, plans: { home: planFor(H, A, week), away: planFor(A, H, week) }, scouts: { home: scoutOf(A, week), away: scoutOf(H, week) }, week });
       i.onGame?.(g, week);
       const rh = records.get(h)!, ra = records.get(a)!, f = g.final;
       rh.pf += f.home; rh.pa += f.away; ra.pf += f.away; ra.pa += f.home;

@@ -11,6 +11,7 @@ import { drivenByBlock, isDraw } from './rush.js';
 /** Assign coverage for the snap and give each defender a reaction time. */
 export function prepareCoverage(w: World): void {
   w.shared.cover = assignCoverage(w.call!, w.shared.front as Front, w.shared.defAlign as Alignment[], w.shared.offAlign as Alignment[], w.shared.ranks as Record<string, string>, w.losY);
+  const alert = w.shared.alert as Alert | undefined;
   for (const d of w.actors.filter(a => a.side === 'D')) {
     const c = (w.shared.cover as Record<string, CoverAssignment>)[d.slot];
     const cov = effective(d, c?.kind === 'man' ? 'manCoverage' : 'zoneCoverage', { tags: w.tags });
@@ -21,14 +22,26 @@ export function prepareCoverage(w: World): void {
     const box = d.x < 10.5, base = role === 'LB' || role === 'EDGE' ? 1.25 : box ? 1.7 : 2.2;
     if (w.play?.playAction && (role === 'LB' || (role === 'S' && d.x <= 9)) && c?.kind !== 'rush') readFake(w, d);
     d.mem.runRead = clamp(base - 0.006 * rr + w.rng.normal(0, 0.15), 0.45, 2.6) + (isDraw(w) ? 0.5 : 0);
+    if (alert) alertEffect(d, alert);
   }
+}
+type Alert = { kind: 'run' | 'pass' | 'screen'; correct: boolean };
+/** A pre-snap alert moves every defender's reads: earlier when it was right, later when it was wrong. */
+function alertEffect(d: Actor, a: Alert): void {
+  const rr = d.mem.runRead as number, re = d.mem.react as number;
+  if (a.correct) {
+    if (a.kind === 'run') d.mem.runRead = Math.max(0.3, rr - 0.35);
+    else if (a.kind === 'pass') d.mem.react = Math.max(0.08, re - 0.05);
+    else { d.mem.react = Math.max(0.08, re - 0.08); d.mem.runRead = Math.max(0.3, rr - 0.2); }
+  } else d.mem.runRead = rr + (a.kind === 'run' ? 0.25 : 0.2);
 }
 /** Second-level defenders read play-action once at the snap: recognition vs the fake's quality (QB and back awareness). */
 export function readFake(w: World, d: Actor): void {
   const qb = qbOf(w), rb = w.byId.get('O:RB') ?? w.byId.get('O:FB') ?? qb, ctx = { tags: w.tags };
   const quality = (effective(qb, 'awareness', ctx) + effective(rb, 'awareness', ctx)) / 2;
-  const m = opposed(w.rng, effective(d, 'playRecognition', ctx), quality, 10), bit = m < 0;
-  if (bit) d.mem.biteUntil = clamp(0.35 + 0.25 * (-m / 10), 0.35, 1.1);
+  const alert = w.shared.alert as Alert | undefined, help = alert?.kind === 'pass' && alert.correct ? 10 : 0, fooled = alert?.kind === 'run' && !alert.correct ? 0.2 : 0;
+  const m = opposed(w.rng, effective(d, 'playRecognition', ctx) + help, quality, 10), bit = m < 0;
+  if (bit) d.mem.biteUntil = clamp(0.35 + 0.25 * (-m / 10), 0.35, 1.1) + fooled;
   w.log.add({ kind: 'read', actors: [d.id, qb.id], inputs: { margin: Math.round(m) }, margin: m, ok: !bit, outcome: bit ? `${d.slot} bites on the fake` : `${d.slot} reads the fake` });
 }
 const lagOf = (d: Actor, w: World) => (d.mem.react as number ?? 0.25) + ((d.mem.foolUntil as number ?? 0) > w.t ? (d.mem.foolBy as number ?? 0) : 0);

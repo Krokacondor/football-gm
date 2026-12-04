@@ -101,6 +101,13 @@ export function buildWorld(i: PlayInput): World {
   w.shared.noiseMul = read ? (read.ok ? 0.85 : shown ? 1.3 : 1) : 1;
   if (read) w.log.add({ kind: 'recognition', actors: ['O:QB'], inputs: { margin: Math.round(read.margin) }, margin: read.margin, ok: read.ok,
     outcome: read.ok ? `QB reads ${i.call.shell}` : shown ? `QB fooled: shown ${shown}` : 'QB unsure of the coverage' });
+  // A defensive alert (film study): right, the defense is a step ahead; wrong, a step behind. Play-action counts as a pass.
+  const alert = i.presnap?.defense?.alert;
+  if (alert) {
+    const actual = i.play.screen ? 'screen' : i.play.kind, correct = alert.kind === actual;
+    w.shared.alert = { kind: alert.kind, correct };
+    w.log.add({ kind: 'recognition', actors: [alert.player], inputs: {}, ok: correct, outcome: `${alert.player.slice(2)} alerts ${alert.kind}${correct ? '' : ' (wrong)'}` });
+  }
   const miss = i.presnap?.protectionMiss;
   if (miss) w.log.add({ kind: 'recognition', actors: ['O:C', `D:${miss}`], inputs: {}, ok: false, outcome: `protection misses the ${miss} blitz` });
   return w;

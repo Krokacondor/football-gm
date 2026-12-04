@@ -3,7 +3,7 @@ import { overall, type Coach, type HomeSite, type League, type SituationTag, typ
 import { makeActor, offenseLineup, type Actor } from '../actors.js';
 import { callDefensePlan, callOffensePlan } from '../books/call.js';
 import type { GamePlan } from '../books/gameplan.js';
-import { isSuccess, type UsageSummary } from '../books/scout.js';
+import { isSuccess, scoutFromCoach, type OpponentScout, type UsageSummary } from '../books/scout.js';
 import { ENGINE_VERSION } from '../constants.js';
 import { LIBRARY } from '../playbook/library/index.js';
 import { situationOf } from '../playbook/situations.js';
@@ -14,6 +14,7 @@ import { disguiseChance } from '../presnap/disguise.js';
 import { frontOf } from '../playbook/core.js';
 import { chooseMotion, motionStillValid } from '../presnap/motion.js';
 import { audibleFreedom, audiblePlay, audibleRule } from '../presnap/audible.js';
+import { alertFor, defenseFreedom, defensiveCheck, defensiveCheckRule, rotationFor, type DefensePreSnap, type Tendency } from '../presnap/defense.js';
 import { simulatePlay, type PlayResult } from '../play.js';
 import { encodePlay, HZ, type PlayPhase, type PlayRecord, type Recording, type TeamMeta } from '../recording.js';
 import { describe, weekOnePlans } from '../scrimmage.js';
@@ -37,6 +38,8 @@ export interface GameOptions {
   weather?: Weather;
   /** A preseason game (August weather; fewer injuries). */
   preseason?: boolean;
+  /** What each side's defense knows of the other offense (its scouting report); defaults to the opposing coaches' known tastes. */
+  scouts?: Partial<Record<Side, OpponentScout | null>>;
 }
 export type GamePlayRecord = PlayRecord & Required<Pick<PlayRecord, 'quarter' | 'clockBefore' | 'clockAfter' | 'timeouts' | 'phase' | 'flags' | 'gap'>>;
 export interface TeamBox { plays: number; yards: number; passYards: number; rushYards: number; firstDowns: number; turnovers: number; penalties: number; penaltyYards: number }
@@ -87,6 +90,10 @@ export function simulateGame(o: GameOptions): GameRecord {
   const box: GameRecord['box'] = { home: emptyBox(), away: emptyBox(), passing: {}, rushing: {}, receiving: {} };
   const plays: GamePlayRecord[] = [], decisions: (GameRecord['decisions'][number] & { at: number })[] = [];
   const lastTempo: Partial<Record<Side, Tempo>> = {};
+  // What each defense has seen of the other offense this game (calls by formation), and its scouting report going in.
+  const tendency: Record<Side, Tendency> = { home: {}, away: {} };
+  const scouts: Record<Side, OpponentScout | null> = { home: o.scouts?.home !== undefined ? o.scouts.home : scoutFromCoach(coach('away', 'OC'), coach('away', 'DC')),
+    away: o.scouts?.away !== undefined ? o.scouts.away : scoutFromCoach(coach('home', 'OC'), coach('home', 'DC')) };
   let s = newGame({ playoff: o.playoff, openingKick: rng.chance(0.5) ? 'home' : 'away' });
   let drive = 0, losY = 0, lastPossession: Side | null = null;
   // Which way home attacks, reversed after the 1st and 3rd periods (spec §9, NFL 4-2-3). The team kicking off chooses the goal: with
@@ -411,8 +418,27 @@ export function simulateGame(o: GameOptions): GameRecord {
         presnap = { ...preSnap(input, { motion: motion && to.formationId === oc.play.formationId && motionStillValid(motion, to) ? motion : null, disguise, dc: coach(def, 'DC'), seed: psSeed }), audible: { from: oc.play.name, to: to.name } };
       }
     }
+    // The defense answers the final look: the signal caller may check the call (same front), the safeties spin for motion, and he may alert.
+    const defCoach = coach(def, 'DC'), look = presnap.look!, caller = look.caller;
+    let call = dc, defCheck: DefensePreSnap['check'] = null;
+    const drule = defensiveCheckRule({ family: lib.formations.find(f => f.id === input.play.formationId)!.family, personnel: input.play.personnel ?? '11', box: look.box,
+      boxBlockers: look.blockers, call, motion: presnap.motion, sit });
+    if (drule && presnapRng.chance(defenseFreedom(defCoach, caller))) {
+      const to = defensiveCheck(presnapRng, drule, call, plans[def].defense, lib, defCoach, sit);
+      if (to) { defCheck = { from: call.name, to: to.name }; call = to; }
+    }
+    const rotation = rotationFor(call, presnap.motion, look.strengthMoved);
+    if (rotation) call = { ...call, rotate: rotation };
+    const alertKind = alertFor(presnapRng, caller, defCoach, input.play.formationId, tendency[def], scouts[def], sit);
+    if (call !== dc) {
+      input = { ...input, call };
+      presnap = { ...preSnap(input, { motion: presnap.motion, disguise, dc: defCoach, seed: psSeed }), audible: presnap.audible };
+    }
+    presnap = { ...presnap, defense: { check: defCheck, alert: alertKind ? { player: caller.id, kind: alertKind } : null, rotation } };
     const play = input.play;
     const r = simulatePlay({ ...input, presnap });
+    const tf = (tendency[def][play.formationId] ??= { run: 0, pass: 0, screen: 0 });
+    tf[play.screen ? 'screen' : play.kind]++;
     addFatigue(r);
     const out = r.outcome, flags = [...r.flags, ...(pre ? [pre] : [])];
     const dout: DownOutcome = { gain: out.yards, end: out.end, possessionChange: out.possessionChange, returnSpot: out.returnSpot, scoredBy: out.scoredBy, safety: out.safety, touchback: out.touchback };
@@ -432,16 +458,19 @@ export function simulateGame(o: GameOptions): GameRecord {
     // Usage and box score (a play wiped out by an accepted penalty still counts as a call).
     const gain = out.yards, u = usage[off][play.id] ?? { calls: 0, successes: 0 };
     usage[off][play.id] = { calls: u.calls + 1, successes: u.successes + (!accepted && isSuccess(before.down, before.distance, gain) ? 1 : 0) };
-    const du = usage[def][dc.id] ?? { calls: 0, successes: 0 };
-    usage[def][dc.id] = { calls: du.calls + 1, successes: du.successes + (!accepted && !isSuccess(before.down, before.distance, gain) ? 1 : 0) };
+    const du = usage[def][call.id] ?? { calls: 0, successes: 0 };
+    usage[def][call.id] = { calls: du.calls + 1, successes: du.successes + (!accepted && !isSuccess(before.down, before.distance, gain) ? 1 : 0) };
     if (!accepted) tally(r, off, def);
     const firstDown = !accepted && next.possession === off && next.down === 1 && next.phase === 'scrimmage';
     if (firstDown) box[off].firstDowns++;
     const audibleText = presnap.audible ? `Audible: ${names.get(r.actors.find(a => a.id === 'O:QB')!.playerId)} checks from ${presnap.audible.from} to ${presnap.audible.to}. ` : '';
-    const summary = `${ordinal(before.down)} & ${before.distance} at ${spotText(losX)}: ${audibleText}${describe(r, names, play.name)}${flags.length ? ` Flag: ${flags.map(f => f.foul).join(', ')} (${accepted ? 'accepted' : 'declined'}).` : ''}`;
+    const alertBy = presnap.defense?.alert ? r.actors.find(a => a.id === presnap.defense!.alert!.player) : undefined;
+    const defText = (defCheck ? `Defensive check: ${defCheck.from} to ${defCheck.to}. ` : '') + (alertBy ? `${names.get(alertBy.playerId)} alerts ${alertKind}. ` : '');
+    const summary = `${ordinal(before.down)} & ${before.distance} at ${spotText(losX)}: ${audibleText}${defText}${describe(r, names, play.name)}${flags.length ? ` Flag: ${flags.map(f => f.foul).join(', ')} (${accepted ? 'accepted' : 'declined'}).` : ''}`;
     const rec = encode(r, off, losX, summary);
-    rec.offenseCall = { id: play.id, name: play.name }; rec.defenseCall = { id: dc.id, name: dc.name };
-    rec.presnap = { ...(presnap.motion ? { motion: r.actors.findIndex(a => a.id === `O:${presnap.motion!.slot}`) } : {}), ...(presnap.shown ? { disguised: true } : {}), ...(presnap.protectionMiss ? { protectionMiss: true } : {}), ...(presnap.audible ? { audible: presnap.audible } : {}) };
+    rec.offenseCall = { id: play.id, name: play.name }; rec.defenseCall = { id: call.id, name: call.name };
+    rec.presnap = { ...(presnap.motion ? { motion: r.actors.findIndex(a => a.id === `O:${presnap.motion!.slot}`) } : {}), ...(presnap.shown ? { disguised: true } : {}), ...(presnap.protectionMiss ? { protectionMiss: true } : {}), ...(presnap.audible ? { audible: presnap.audible } : {}),
+      ...(defCheck ? { defCheck } : {}), ...(alertBy ? { alert: { player: r.actors.indexOf(alertBy), kind: alertKind!, correct: alertKind === (play.screen ? 'screen' : play.kind) } } : {}), ...(rotation ? { rotation: true } : {}) };
     // Clock: the play's own seconds, then whether it keeps running to the next snap.
     const prevQ = s.quarter;
     s = next;
