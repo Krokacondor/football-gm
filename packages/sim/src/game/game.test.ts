@@ -6,6 +6,7 @@ import { weekOnePlans } from '../scrimmage.js';
 import { ST_LIBRARY } from '../special/library.js';
 import { sims } from '../testkit.js';
 import { simulateGame, type GameOptions, type GameRecord } from './game.js';
+import { d2Stats } from './probe.js';
 
 vi.setConfig({ testTimeout: 600000 });
 const L = generateLeague(7, 16);
@@ -34,7 +35,7 @@ test('every scrimmage call comes from that week\'s game plan; every kick from th
 });
 test('deterministic, and runs in under 10 seconds', () => {
   const t0 = performance.now(), a = simulateGame(opts(3)), ms = performance.now() - t0, b = simulateGame(opts(3));
-  expect(JSON.stringify(a)).toBe(JSON.stringify(b)); expect(ms).toBeLessThan(10000); expect(a.engineVersion).toBe('d1');
+  expect(JSON.stringify(a)).toBe(JSON.stringify(b)); expect(ms).toBeLessThan(10000); expect(a.engineVersion).toBe('d2');
 });
 test('broadcast is short (15–30 minutes), huddles are cuts, and gap kinds follow the clock', () => {
   const g = simulateGame(opts(4)), mins = totalDuration(g) / 60; expect(mins).toBeGreaterThan(15); expect(mins).toBeLessThan(30);
@@ -97,4 +98,15 @@ test('games log adjustments', async () => {
     const H = L.teams[s], A = L.teams[s + 8], ids = { home: new Set(weekOnePlans(L, H, A, LIBRARY).offense.playIds), away: new Set(weekOnePlans(L, A, H, LIBRARY).offense.playIds) };
     for (const p of g.plays) if (p.phase === 'scrimmage' && p.actors.length) expect(ids[p.offense].has(p.offenseCall.id)).toBe(true);
   }
+});
+
+test('D2 probe stays in sane bounds', async () => {
+  const gs = await sims(20, s => simulateGame({ league: L, homeId: L.teams[s % 16].id, awayId: L.teams[(s + 5) % 16].id, seed: 1000 + s }));
+  const p = d2Stats(gs);
+  expect(gs[0].engineVersion).toBe('d2');
+  expect(p.injuries).toBeGreaterThanOrEqual(0.5); expect(p.injuries).toBeLessThanOrEqual(8);
+  expect(p.motion).toBeGreaterThanOrEqual(0.1); expect(p.motion).toBeLessThanOrEqual(0.6);
+  expect(p.audibles).toBeGreaterThanOrEqual(0.005); expect(p.audibles).toBeLessThanOrEqual(0.1);
+  expect(p.defChecks).toBeGreaterThanOrEqual(0.01); expect(p.defChecks).toBeLessThanOrEqual(0.15);
+  expect(p.disguise).toBeGreaterThanOrEqual(0.05); expect(p.disguise).toBeLessThanOrEqual(0.5);
 });

@@ -1,8 +1,8 @@
-import { beforeAll, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { generateLeague } from '@fgm/people';
 import { decodeFrame, simulateGame, type GameRecord, type PlayRecord, type Recording } from '@fgm/sim';
 import { nextCamera, cameraTarget } from './camera.js';
-import { locate, positionsAt, scoreboardAt } from './timeline.js';
+import { cardAt, locate, matchupText, positionsAt, rainLevel, scoreboardAt, snowCover, totalDuration } from './timeline.js';
 
 const frame = (x: number, holder = -1) => { const r: number[] = []; for (let i = 0; i < 22; i++) r.push((x + i) * 20, i * 20); r.push(x * 20, 0, 20, holder); return r; };
 const actors = (side: 'home' | 'away') => Array.from({ length: 22 }, (_, i) => ({ id: `${i < 11 ? 'O' : 'D'}:${i}`, playerId: `p${i}`, name: `P${i}`, pos: 'WR' as const, side: i < 11 ? side : (side === 'home' ? 'away' : 'home') as 'home' | 'away' }));
@@ -83,4 +83,45 @@ test('the victory formation lines up facing the way the offense attacks this qua
   const rec = { ...g, plays: [base, { ...kneel, startT: base.startT + base.duration + base.gap.seconds }] } as GameRecord;
   const v = positionsAt(rec, rec.plays[1].startT + 0.5), qb = v.actors.findIndex(a => a.pos === 'QB' && a.side === base.offense);
   expect(v.pos[2 * qb]).toBeGreaterThan(50);   // attacking −x: the QB is on the +x side of the ball
+});
+
+vi.setConfig({ testTimeout: 300000, hookTimeout: 300000 });
+describe('D2: matchup, weather and injuries', () => {
+  const L = generateLeague(7, 16);
+  const game = (weather?: GameRecord['weather'], seed = 1) => simulateGame({ league: L, homeId: L.teams[0].id, awayId: L.teams[1].id, seed, weather });
+  const snowy = { roof: 'open', tempF: 28, windMph: 18, windAngle: 0, sky: 'snow', intensity: 0.8 } as const;
+  let snow: GameRecord, dome: GameRecord;
+  beforeAll(() => { snow = game(snowy); dome = game({ roof: 'dome', tempF: 70, windMph: 0, windAngle: 0, sky: 'clear', intensity: 0 }); });
+  test('matchup text', () => {
+    expect(matchupText(dome)[2]).toBe('Indoors (dome)');
+    const bergen = { ...snow, site: { city: 'Bergen', country: 'Norway', climate: 'marineWestCoast', hemisphere: 'N', dome: false } } as GameRecord;
+    expect(matchupText(bergen)[0]).toBe(`${snow.away.city} ${snow.away.nickname} at ${snow.home.city} ${snow.home.nickname}`);
+    expect(matchupText(bergen)[1]).toBe('Bergen, Norway');
+    expect(matchupText(bergen)[2]).toBe('28°F · snow, heavy · wind 18 mph');
+    expect(matchupText({ ...bergen, site: { ...bergen.site, city: 'Buffalo', state: 'NY', country: 'USA' } } as GameRecord)[1]).toBe('Buffalo, NY');
+    expect(matchupText({ ...bergen, site: { ...bergen.site, city: 'Toronto', state: 'ON', country: 'Canada' } } as GameRecord)[1]).toBe('Toronto, ON, Canada');
+    expect(matchupText({ ...bergen, weather: { ...snowy, sky: 'rain', intensity: 0.3, windMph: 3 } } as GameRecord)[2]).toBe('28°F · rain, light');
+  });
+  test('snow builds up over the game', () => {
+    const at = (q: number, clock: number) => { const p = snow.plays.find(x => x.quarter === q && x.clockBefore !== undefined && x.clockBefore <= clock && x.frames.length)!; return snowCover(snow, p.startT); };
+    expect(snowCover(snow, 0)).toBe(0);
+    expect(at(2, 120)).toBeGreaterThan(at(1, 600));
+    for (let t = 0; t < totalDuration(snow); t += 30) { expect(snowCover(snow, t)).toBeLessThanOrEqual(0.85); expect(snowCover(dome, t)).toBe(0); }
+    expect(rainLevel(snow)).toBe(0); expect(rainLevel({ ...snow, weather: { ...snowy, sky: 'rain', intensity: 0.7 } } as GameRecord)).toBe(0.7);
+  });
+  test('the matchup card comes first', () => {
+    expect(cardAt(snow, 1)).toContain(snow.home.nickname);
+    expect(snow.plays[0].startT).toBeGreaterThanOrEqual(4);
+    expect(cardAt(snow, snow.plays[0].startT + 0.5)).toBeNull();
+  });
+  test('an injury card holds its gap', () => {
+    let g: GameRecord | undefined;
+    for (let s = 1; s < 20 && !g; s++) { const x = game(undefined, s); if (x.plays.some(p => p.gap.kind === 'injury')) g = x; }
+    const i = g!.plays.findIndex(p => p.gap.kind === 'injury'), p = g!.plays[i];
+    expect(p.gap.seconds).toBe(2.5);
+    expect(cardAt(g!, p.startT + p.duration + 1)).toBe(p.summary);
+  });
+  test('the scoreboard has no weather', () => {
+    for (const t of [1, 100, 1000]) expect(Object.keys(scoreboardAt(snow, t))).not.toContain('weather');
+  });
 });

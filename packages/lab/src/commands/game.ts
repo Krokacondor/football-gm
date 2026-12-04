@@ -1,7 +1,16 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { generateLeague, type League } from '@fgm/people';
-import { runSeason, simulateGame, type GameRecord, type Lean } from '@fgm/sim';
+import { DOME_WEATHER, runSeason, simulateGame, type GameRecord, type Lean, type Weather } from '@fgm/sim';
+
+/** Forced conditions for `--weather` (otherwise the home site's climate decides). */
+const WEATHER: Record<string, Weather> = {
+  dome: DOME_WEATHER,
+  clear: { roof: 'open', tempF: 65, windMph: 4, windAngle: 0.6, sky: 'clear', intensity: 0 },
+  rain: { roof: 'open', tempF: 50, windMph: 10, windAngle: 0.6, sky: 'rain', intensity: 0.7 },
+  snow: { roof: 'open', tempF: 28, windMph: 12, windAngle: 0.6, sky: 'snow', intensity: 0.8 },
+  wind: { roof: 'open', tempF: 55, windMph: 25, windAngle: 0.6, sky: 'cloudy', intensity: 0 },
+};
 
 const byAbbr = (L: League, a: string | undefined, fallback: number) => {
   if (!a) return L.teams[fallback].id;
@@ -31,7 +40,13 @@ export function gameCommand(flag: (n: string) => string | undefined): void {
   const league = generateLeague(Number(flag('league-seed') ?? 7), 16);
   const homeId = byAbbr(league, flag('home'), 0), awayId = byAbbr(league, flag('away'), 1);
   const out = flag('out') ?? 'packages/viewer/public/recordings/game.json';
-  const g = simulateGame({ league, homeId, awayId, seed: Number(flag('seed') ?? 7), lean: { home: lean(flag('lean-home')), away: lean(flag('lean-away')) } });
+  const wx = flag('weather');
+  if (wx && !WEATHER[wx]) throw new Error(`--weather must be one of ${Object.keys(WEATHER).join('|')}`);
+  const g = simulateGame({ league, homeId, awayId, seed: Number(flag('seed') ?? 7), lean: { home: lean(flag('lean-home')), away: lean(flag('lean-away')) },
+    weather: wx ? WEATHER[wx] : undefined, preseason: process.argv.includes('--preseason') });
+  const w = g.weather;
+  console.log(`${g.site.city}${g.site.state ? `, ${g.site.state}` : ''}, ${g.site.country} · ${w.roof === 'dome' ? 'dome' : `${Math.round(w.tempF)}°F, ${w.sky}${w.intensity ? ` ${w.intensity.toFixed(1)}` : ''}, wind ${Math.round(w.windMph)} mph`}`);
+  for (const i of g.injuries) console.log(`  injury: ${i.name} (${(i.side === 'home' ? g.home : g.away).abbreviation}) ${i.part}, ${i.severity.kind}${i.severity.kind === 'weeks' ? ` ${i.severity.weeks}` : ''}`);
   console.log(boxScore(g));
   console.log('Decisions');
   for (const d of g.decisions) console.log(`  ${(d.side === 'home' ? g.home : g.away).abbreviation} ${d.kind.padEnd(10)} ${d.note}`);

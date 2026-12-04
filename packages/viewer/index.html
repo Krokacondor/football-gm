@@ -26,13 +26,16 @@
   #field { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #status, #banner { position: absolute; left: 16px; right: 16px; padding: 10px 14px; border-radius: 6px; background: #0b0e10e6; }
   #status { top: 16px; } #banner { bottom: 16px; font-weight: 600; }
-  aside { min-height: 0; overflow: hidden; border-left: 1px solid #262e33; display: grid; grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 1fr); min-height: 0; }
+  aside { min-height: 0; overflow: hidden; border-left: 1px solid #262e33; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto minmax(0, 1fr); min-height: 0; }
   aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #8a979e; margin: 10px 14px 6px; }
   ol { list-style: none; margin: 0; padding: 0 14px 10px; overflow: auto; }
   #checks li { display: grid; grid-template-columns: 40px 1fr; gap: 0 6px; padding: 5px 0; border-bottom: 1px solid #1e252a; }
   #checks time { color: #8a979e; font-variant-numeric: tabular-nums; }
   #checks span { grid-column: 2; color: #c3cdd2; font-size: 13px; }
   #checks .ok strong::after { content: ' ✓'; color: #7bdc9b; } #checks .bad strong::after { content: ' ✗'; color: #ff9d8f; }
+  #card { white-space: pre-line; }
+  #matchup { padding: 10px 14px 4px; color: #c3cdd2; font-size: 13px; border-bottom: 1px solid #262e33; }
+  #matchup div:first-child { font-weight: 700; color: #e9edef; }
   #pbp li { padding: 5px 0; border-bottom: 1px solid #1e252a; font-size: 13px; color: #c3cdd2; }
   body.audience .checks-panel { display: none; }
   footer { border-top: 1px solid #262e33; }
@@ -43,7 +46,7 @@
   #scrub { flex: 1; min-width: 160px; accent-color: #ffd23f; }
   label { display: flex; gap: 6px; align-items: center; color: #c3cdd2; }
   .keys { font-size: 12px; color: #8a979e; width: 100%; }
-  @media (max-width: 860px) { body { height: auto; } main { grid-template-columns: 1fr; } #stage { height: min(62vw, calc(100vh - 56px)); min-height: 220px; } aside { border-left: 0; grid-template-rows: auto auto auto auto; } ol { max-height: 220px; } }
+  @media (max-width: 860px) { body { height: auto; } main { grid-template-columns: 1fr; } #stage { height: min(62vw, calc(100vh - 56px)); min-height: 220px; } aside { border-left: 0; grid-template-rows: auto auto auto auto auto; } ol { max-height: 220px; } }
 </style>
 </head>
 <body>
@@ -51,12 +54,13 @@
   <div class="team"><span class="chip" id="home-chip">HOME</span><span class="score" id="home-score">0</span><span class="name" id="home-name"></span><span class="tos" id="home-timeouts"></span></div>
   <div class="team"><span class="chip" id="away-chip">AWAY</span><span class="score" id="away-score">0</span><span class="name" id="away-name"></span><span class="tos" id="away-timeouts"></span></div>
   <span id="clock" hidden></span><span id="situation">1st & 10</span><span id="possession"></span><span id="call"></span>
-  <span class="tag">Game · plan D</span>
+  <span class="tag">Game · plan D2</span>
 </header>
 <main>
   <div id="stage"><canvas id="field" aria-label="Field view: home team circles have solid rings, away team circles dashed rings; the ball carrier has a gold ring"></canvas>
     <div id="status" role="status" hidden></div><div id="banner" role="status" hidden></div><div id="card" role="status" hidden></div></div>
   <aside>
+    <div id="matchup" hidden></div>
     <h2 class="checks-panel">Checks this play</h2><ol id="checks" class="checks-panel" aria-live="off"></ol>
     <h2>Play-by-play</h2><ol id="pbp"></ol>
   </aside>

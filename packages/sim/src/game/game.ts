@@ -22,7 +22,7 @@ import { ST_LIBRARY, type SpecialPlay } from '../special/library.js';
 import { simulateSpecial, type SpecialResult } from '../special/play.js';
 import { fourthDown, garbageTime, intentionalSafety, kickoffChoice, lastSecondFieldGoal, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput, type Tempo } from './decide.js';
 import { isNeutral, leanShift, type Lean } from './lean.js';
-import { gapSeconds, type GapKind } from './pace.js';
+import { gapSeconds, type GapKind, MATCHUP_SECONDS } from './pace.js';
 import { chooseAcceptance, deadBallFoul, enforce, kickFoulSpot, PENALTIES, preSnapFouls, type Flag } from './penalties.js';
 import { RULES } from './rules.js';
 import { applyScrimmage, applyTry, blockedKickKept, endOfPlay, kickingTeamRecovers, otCheck, returnTouchdown, safetyScored, startPossession, twoPointSituation, type DownFouls, type DownOutcome } from './score.js';
@@ -599,7 +599,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     p.gap = { kind: p.gap.kind, seconds: gapSeconds(p.gap.kind, travel) };
   });
   // Broadcast timeline: each record starts after the previous one's play and gap.
-  let t = 0;
+  let t = MATCHUP_SECONDS;   // the matchup card comes first
   for (const p of plays) { p.startT = Math.round(t * 1000) / 1000; t += p.duration + p.gap.seconds; }
   const out: GameRecord = {
     format: 2, engineVersion: ENGINE_VERSION, seed: o.seed, league: { seed: o.league.seed, teamCount: o.league.teams.length }, home: meta(T.home), away: meta(T.away),

@@ -47,9 +47,9 @@ export function defensiveCheck(rng: Rng, rule: 'toRun' | 'toZone', from: Defense
   return cands[cands.length - 1];
 }
 
-/** How freely the signal caller may change the call: the coordinator's flexibility and the caller's awareness. */
+/** How freely the signal caller may change the call: the coordinator's flexibility and the caller's awareness (scaled 0.75: checks stay under 15% of snaps). */
 export const defenseFreedom = (dc: Coach, caller: Actor): number =>
-  clamp((0.4 * dc.personality.flexibility + 0.6 * effective(caller, 'awareness', { tags: [] })) / 100, 0.05, 0.9);
+  clamp((0.75 * (0.4 * dc.personality.flexibility + 0.6 * effective(caller, 'awareness', { tags: [] }))) / 100, 0.05, 0.9);
 
 /**
  * A film-study alert: the caller's sense of what this formation does (this game's calls blended with the scouting report at weight

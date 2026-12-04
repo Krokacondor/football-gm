@@ -1,11 +1,11 @@
-import { decodeFrame, framePositions, type ActorMeta, type GapKind, type PlayRecord, type Recording } from '@fgm/sim';
+import { decodeFrame, framePositions, type ActorMeta, type GameRecord, type GapKind, type PlayRecord, type Recording } from '@fgm/sim';
 
 export type Phase = 'play' | 'between' | 'end';
 const WALK = 4; // yd/s between plays in format 1 recordings
 /** Sprint speeds to the line: the hurry-up jogs, the race to spike runs. */
 const RACE: Partial<Record<GapKind, number>> = { hurry: 6, spike: 8 };
 /** Gaps shown as a short card over a cut to the next formation. */
-const CARDS: ReadonlySet<GapKind> = new Set<GapKind>(['change', 'score', 'quarter', 'half', 'timeout', 'twoMinute']);
+const CARDS: ReadonlySet<GapKind> = new Set<GapKind>(['change', 'score', 'quarter', 'half', 'timeout', 'twoMinute', 'injury']);
 /** How long before the snap a huddle cuts to the next formation (the rest of the gap holds the end of the play). */
 const SET_BEFORE_SNAP = 0.5;
 
@@ -130,11 +130,12 @@ export function positionsAt(rec: Recording, t: number): View {
   const kind = p.gap?.kind, next = rec.plays[i + 1];
   // A gap before a kneel is a cut to the victory formation.
   if (kind === 'kneel' || (next && next.kind === 'play' && next.offenseCall.id === 'kneel' && !next.frames.length)) return base(victory(next ?? p, last, false));
+  // The race to spike when no scrimmage formation follows (a kicking unit, or the spike is the last snap): everyone runs straight to the line.
+  if (kind === 'spike' && next && (!toRec || toRec.kind !== 'play')) { const set2 = lineUp(next, last); return base({ ...set2, pos: travel(last, set2, RACE.spike!, loc.local) }); }
   if (!toRec) return held;
   const set = picture(toRec, toRec.frames[0]);
   if (kind === undefined) return base({ ...set, pos: travel(last, set, WALK, loc.local), holder: -1 });   // format 1: walk to the line
   const race = RACE[kind];
-  if (kind === 'spike' && next && toRec.kind !== 'play') { const set2 = lineUp(next, last); return base({ ...set2, pos: travel(last, set2, RACE.spike!, loc.local) }); }
   if (race) return base({ ...set, pos: travel(last, set, race, loc.local), holder: -1 });
   // A flag or card right after a race (a false start in the hurry-up): the players stay set where they raced to.
   const raced = fromRec.gap?.kind === 'hurry' || fromRec.gap?.kind === 'spike';
@@ -169,6 +170,8 @@ export function scoreboardAt(rec: Recording, t: number): Scoreboard {
 
 /** A short card shown over the cut between plays: a score, a change of possession, a timeout, the two-minute warning or a break. */
 export function cardAt(rec: Recording, t: number): string | null {
+  const first = rec.plays[0];
+  if (first && t < first.startT && 'weather' in rec) return matchupText(rec as GameRecord).join(String.fromCharCode(10));
   const loc = locate(rec, t), p = rec.plays[loc.playIndex], kind = p.gap?.kind;
   if (loc.phase !== 'between' || !kind || !CARDS.has(kind)) return null;
   if (p.kind === 'marker') return p.summary;
@@ -180,3 +183,29 @@ export function cardAt(rec: Recording, t: number): string | null {
 
 /** "m:ss" for a game clock in seconds. */
 export const clockText = (s: number) => { const c = Math.max(0, Math.ceil(s - 1e-6)); return `${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`; };
+
+/** The matchup card's lines: who plays where, and the conditions (the scoreboard never shows the weather). */
+export function matchupText(rec: GameRecord): string[] {
+  const s = rec.site, w = rec.weather, place = [s.city, ...(s.state ? [s.state] : []), ...(s.state && s.country === 'USA' ? [] : [s.country])].join(', ');
+  const sky = w.sky === 'rain' || w.sky === 'snow' ? [`${w.sky}, ${w.intensity < 0.5 ? 'light' : 'heavy'}`] : [];
+  const weather = w.roof === 'dome' ? 'Indoors (dome)' : [`${Math.round(w.tempF)}°F`, ...sky, ...(w.windMph >= 5 ? [`wind ${Math.round(w.windMph)} mph`] : [])].join(' · ');
+  return [`${rec.away.city} ${rec.away.nickname} at ${rec.home.city} ${rec.home.nickname}`, place, weather];
+}
+
+/** Game minutes played at broadcast time t (overtime keeps counting past 60). */
+function gameMinutes(rec: Recording, t: number): number {
+  const b = scoreboardAt(rec, t);
+  if (b.quarter === undefined || b.clock === undefined || (rec.plays[0] && t < rec.plays[0].startT)) return 0;
+  return (b.quarter - 1) * 15 + (15 - b.clock / 60);
+}
+/** How much of the field snow covers at broadcast time t, 0..0.85: it builds up with the game clock, faster in heavier snow. */
+export function snowCover(rec: Recording, t: number): number {
+  const w = (rec as Partial<GameRecord>).weather;
+  if (!w || w.sky !== 'snow' || w.roof === 'dome') return 0;
+  return Math.min(0.85, Math.max(0, w.intensity * (gameMinutes(rec, t) / 60) * 1.3));
+}
+/** How hard it rains, 0..1 (0 indoors or when it isn't raining). */
+export function rainLevel(rec: Recording): number {
+  const w = (rec as Partial<GameRecord>).weather;
+  return w && w.sky === 'rain' && w.roof !== 'dome' ? w.intensity : 0;
+}

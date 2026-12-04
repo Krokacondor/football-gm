@@ -71,4 +71,4 @@ test('two coordinators call visibly different games', () => {
   const concepts = (side: string) => new Set(rec.plays.filter(p => p.offense === side && p.kind !== 'abstractPunt').map(p => p.offenseCall.id.split('/')[1]));
   expect(jaccard(concepts('home'), concepts('away'))).toBeLessThanOrEqual(0.5);
 });
-test('same seed, same recording', () => { const a = simulateScrimmage(opts(5)), b = simulateScrimmage(opts(5)); expect(JSON.stringify(a)).toBe(JSON.stringify(b)); expect(a.engineVersion).toBe('d1'); });
+test('same seed, same recording', () => { const a = simulateScrimmage(opts(5)), b = simulateScrimmage(opts(5)); expect(JSON.stringify(a)).toBe(JSON.stringify(b)); expect(a.engineVersion).toBe('d2'); });

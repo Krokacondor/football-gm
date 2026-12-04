@@ -1,7 +1,7 @@
-import type { Recording } from '@fgm/sim';
+import type { GameRecord, Recording } from '@fgm/sim';
 import { cameraTarget, nextCamera } from './camera.js';
 import { drawScene } from './draw.js';
-import { attackDir, cardAt, clockText, locate, positionsAt, scoreboardAt, totalDuration } from './timeline.js';
+import { attackDir, cardAt, clockText, locate, matchupText, positionsAt, rainLevel, scoreboardAt, snowCover, totalDuration } from './timeline.js';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $('field') as HTMLCanvasElement, ctx = canvas.getContext('2d')!;
@@ -36,6 +36,8 @@ async function load(): Promise<void> {
     $(`${side}-name`).textContent = `${team.city} ${team.nickname}`;
   }
   ($('scrub') as HTMLInputElement).max = String(end);
+  const game = 'weather' in rec ? rec as GameRecord : null, head = $('matchup');
+  if (game) { head.replaceChildren(...matchupText(game).map(line => { const d = document.createElement('div'); d.textContent = line; return d; })); head.hidden = false; }
   requestAnimationFrame(frame);
 }
 
@@ -49,7 +51,9 @@ function frame(now: number): void {
   if (canvas.width !== Math.round(r.width * dpr) || canvas.height !== Math.round(r.height * dpr)) { canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const upcoming = rec.plays[loc.phase === 'play' ? loc.playIndex : loc.playIndex + 1], kick = upcoming?.kind === 'special' ? upcoming : undefined;
-  drawScene(ctx, r.width, r.height, rec, view, cam, { losX: board.losX, firstDownX: kick ? -1 : board.firstDownX });
+  const wx = (rec as Partial<GameRecord>).weather;
+  const fx = wx && wx.roof !== 'dome' ? { cover: snowCover(rec, t), snow: wx.sky === 'snow' ? wx.intensity : 0, rain: rainLevel(rec), windMph: wx.windMph, windAngle: wx.windAngle, now: now / 1000, reduced: reduced.matches } : undefined;
+  drawScene(ctx, r.width, r.height, rec, view, cam, { losX: board.losX, firstDownX: kick ? -1 : board.firstDownX }, fx);
   updateText(board, loc.playIndex, loc.phase === 'play' ? loc.local : Infinity);
   if (kick) $('situation').textContent = `${UNIT[kick.phase ?? ''] ?? 'Special teams'} · ${spot(kick.losX, kick.offense, attackDir(kick), rec)}`;
   const card = cardAt(rec, t), cardEl = $('card');
