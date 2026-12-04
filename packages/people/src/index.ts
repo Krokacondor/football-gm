@@ -6,3 +6,5 @@ export * from './team.js';
 export * from './league.js';
 export { TRAITS, TRAITS_BY_ID, TRAIT_CHECK_CAP, TRAIT_CONFLICTS } from './data/traits.js';
 export { NFL_NICKNAMES } from './data/teams.js';
+export { CLIMATES, monthTemp, monthPrecip, type Climate, type ClimateId } from './data/climates.js';
+export { LOCATIONS, type Location } from './data/locations.js';

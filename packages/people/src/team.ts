@@ -1,6 +1,8 @@
 import { type Position, type Rng } from '@fgm/core';
 import type { CoachPreferences, CoachRole } from './coach.js';
 import { CITIES, NICKNAMES } from './data/teams.js';
+import { LOCATIONS } from './data/locations.js';
+import type { ClimateId } from './data/climates.js';
 import { overall } from './overall.js';
 import { generatePlayer, personName, type Player } from './player.js';
 
@@ -16,6 +18,32 @@ export interface DepthChart {
 export interface Team {
   id: string; city: string; nickname: string; abbreviation: string; colors: TeamColors;
   players: Player[]; coachIds: Record<CoachRole, string>; depth: DepthChart;
+  /** Where the team plays: any city in the world, with its climate and whether the stadium has a roof. Editable (setHome). */
+  home: HomeSite;
+  /** How many dedicated fans fill the stadium, 1..99: sets how loud the home crowd gets. */
+  fanSupport: number;
+}
+export interface HomeSite { city: string; state?: string; country: string; climate: ClimateId; hemisphere: 'N' | 'S'; dome: boolean }
+
+const DOME_LEANING: readonly ClimateId[] = ['coldContinental', 'hotDesert', 'humidSubtropical'];
+/** A default home site for a catalog city: 60% of very cold, hot or humid places get a dome, 15% of the rest. */
+export function defaultHome(rng: Rng, city: string): HomeSite {
+  const l = LOCATIONS.find(x => x.city === city);
+  if (!l) throw new Error(`no location for ${city}`);
+  const dome = rng.chance(DOME_LEANING.includes(l.climate) ? 0.6 : 0.15);
+  return { city: l.city, ...(l.state ? { state: l.state } : {}), country: l.country, climate: l.climate, hemisphere: l.hemisphere, dome };
+}
+/**
+ * Move or edit a team's home. Climate and hemisphere come from the catalog when the place is known; an unknown place needs a climate.
+ * The dome choice is kept unless given.
+ */
+export function setHome(team: Team, site: Partial<HomeSite> & { city: string; country: string }): Team {
+  const l = LOCATIONS.find(x => x.city === site.city && x.country === site.country);
+  const climate = site.climate ?? l?.climate;
+  if (!climate) throw new Error(`unknown place ${site.city}, ${site.country}: choose a climate type`);
+  const state = site.state ?? l?.state;
+  const home: HomeSite = { city: site.city, ...(state ? { state } : {}), country: site.country, climate, hemisphere: site.hemisphere ?? l?.hemisphere ?? 'N', dome: site.dome ?? team.home.dome };
+  return { ...team, city: site.city, home };
 }
 export type TeamIdentity = Pick<Team, 'id' | 'city' | 'nickname' | 'abbreviation' | 'colors'>;
 
