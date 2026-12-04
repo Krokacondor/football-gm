@@ -54,3 +54,5 @@ export * from './special/units.js';
 export * from './special/kick.js';
 export * from './special/library.js';
 export { simulateSpecial, type SpecialInput, type SpecialResult, type KickInfo } from './special/play.js';
+export * from './calibrate/measure.js';
+export * from './calibrate/targets.js';
