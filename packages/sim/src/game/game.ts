@@ -20,6 +20,7 @@ import { encodePlay, HZ, type PlayPhase, type PlayRecord, type Recording, type T
 import { describe, weekOnePlans } from '../scrimmage.js';
 import { ST_LIBRARY, type SpecialPlay } from '../special/library.js';
 import { simulateSpecial, type SpecialResult } from '../special/play.js';
+import { specialistFor } from '../special/units.js';
 import { fourthDown, garbageTime, intentionalSafety, kickoffChoice, lastSecondFieldGoal, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput, type Tempo } from './decide.js';
 import { isNeutral, leanShift, type Lean } from './lean.js';
 import { gapSeconds, type GapKind, MATCHUP_SECONDS } from './pace.js';
@@ -85,12 +86,8 @@ export function simulateGame(o: GameOptions): GameRecord {
   const coach = (side: Side, role: 'HC' | 'OC' | 'DC') => o.league.coaches.find(c => c.id === T[side].coachIds[role])! as Coach;
   const plans = o.plans ?? { home: weekOnePlans(o.league, T.home, T.away, lib), away: weekOnePlans(o.league, T.away, T.home, lib) };
   const names = new Map([...T.home.players, ...T.away.players].map(p => [p.id, `${p.firstName} ${p.lastName}`]));
-  /** The kicker or punter the coach is counting on: the first available on the depth chart, else anyone at the position, else anyone. */
-  const specialist = (side: Side, pos: 'K' | 'P'): Actor => {
-    const t = T[side], out = unavailable(), ok = (id: string | undefined) => !!id && !out.has(id);
-    const id = (t.depth.special[pos] ?? []).find(ok), p = t.players.find(x => x.id === id) ?? t.players.find(x => x.position === pos && ok(x.id)) ?? t.players.find(x => ok(x.id)) ?? t.players[0];
-    return makeActor(p, 'O', pos, 0, 0, 0);
-  };
+  /** The kicker or punter the coach is counting on: the same man the kicking unit sends out (specialistFor). */
+  const specialist = (side: Side, pos: 'K' | 'P'): Actor => makeActor(specialistFor(T[side], pos, unavailable()), 'O', pos, 0, 0, 0);
   const K = { get home() { return specialist('home', 'K'); }, get away() { return specialist('away', 'K'); } }, P = { get home() { return specialist('home', 'P'); }, get away() { return specialist('away', 'P'); } };
   const offRating = (side: Side) => { const t = T[side], ids = Object.values(t.depth.offense).map(x => x[0]).filter(Boolean), ps = t.players.filter(p => ids.includes(p.id));
     return ps.length ? ps.reduce((a, p) => a + overall(p.ratings, p.position), 0) / ps.length : 70; };

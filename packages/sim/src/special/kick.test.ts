@@ -4,13 +4,26 @@ import { generateLeague } from '@fgm/people';
 import { actorWith } from '../testkit.js';
 import { fgChance, fgGood, kickCheck, snapCheck } from './kick.js';
 import { ST_LIBRARY, validateSpecialLibrary } from './library.js';
-import { UNIT_KINDS, UNIT_SLOTS, unitLineup } from './units.js';
+import { specialistFor, UNIT_KINDS, UNIT_SLOTS, unitLineup } from './units.js';
+import { ovr } from '../actors.js';
 
 const L = generateLeague(7, 16);
 test('every team fills every unit with 11 distinct players and its specialists', () => {
   for (const t of L.teams) for (const k of UNIT_KINDS) { const m = unitLineup(t, k, new Map()); expect(new Set([...m.values()].map(p => p.id)).size).toBe(11); expect([...m.keys()].sort()).toEqual([...UNIT_SLOTS[k]].sort()); }
   const t = L.teams[0]; expect(unitLineup(t, 'punt', new Map()).get('P')!.id).toBe(t.depth.special.P[0]);
   expect(unitLineup(t, 'fieldGoal', new Map()).get('K')!.id).toBe(t.depth.special.K[0]);
+});
+test('an unavailable kicker or snapper is replaced by the best fit for the job, and the coach counts on that same man', () => {
+  for (const t of L.teams) for (const pos of ['K', 'LS', 'P'] as const) {
+    const out = new Set(t.depth.special[pos] ?? []), sub = specialistFor(t, pos, out);
+    expect(out.has(sub.id)).toBe(false);
+    const fits = (p: typeof sub) => p.position === pos || p.secondary.includes(pos);
+    const pool = t.players.filter(p => !out.has(p.id)), listed = pool.filter(fits);
+    const best = Math.max(...(listed.length ? listed : pool).map(p => ovr(p, pos)));
+    expect(ovr(sub, pos)).toBe(best);
+    const kind = pos === 'K' ? 'fieldGoal' : 'punt';
+    expect(unitLineup(t, kind, new Map(), out).get(pos)!.id).toBe(sub.id);
+  }
 });
 test('coverage units use backups ahead of starters', () => {
   const t = L.teams[0], starters = new Set([...Object.values(t.depth.offense), ...Object.values(t.depth.defense)].map(ids => ids[0]));

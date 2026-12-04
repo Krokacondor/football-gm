@@ -48,3 +48,10 @@ test('every catalog place has a known climate', () => {
   for (const l of LOCATIONS) expect(CLIMATES[l.climate]).toBeDefined();
   expect(LOCATIONS.filter(l => l.country !== 'USA' && l.country !== 'Canada').length).toBeGreaterThanOrEqual(26);
 });
+
+test('a hand-entered southern city with only a climate type gets southern seasons', () => {
+  const t = generateLeague(7, 16).teams[0];
+  expect(setHome(t, { city: 'Perth', country: 'Australia', climate: 'mediterranean' }).home.hemisphere).toBe('S');
+  expect(setHome(t, { city: 'Buenos Aires', country: 'Argentina', climate: 'humidSubtropical' }).home.hemisphere).toBe('S');
+  expect(setHome(t, { city: 'Lyon', country: 'France', climate: 'oceanic' }).home.hemisphere).toBe('N');
+});

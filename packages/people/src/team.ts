@@ -33,8 +33,17 @@ export function defaultHome(rng: Rng, city: string): HomeSite {
   const dome = rng.chance(DOME_LEANING.includes(l.climate) ? 0.6 : 0.15);
   return { city: l.city, ...(l.state ? { state: l.state } : {}), country: l.country, climate: l.climate, hemisphere: l.hemisphere, dome };
 }
+/** Countries that lie mostly south of the equator, for hand-entered places the catalog doesn't know. */
+const SOUTHERN = new Set(['Argentina', 'Australia', 'Bolivia', 'Botswana', 'Brazil', 'Chile', 'Fiji', 'Indonesia', 'Lesotho', 'Madagascar', 'Malawi',
+  'Mozambique', 'Namibia', 'New Zealand', 'Papua New Guinea', 'Paraguay', 'Peru', 'Samoa', 'South Africa', 'Tanzania', 'Tonga', 'Uruguay', 'Zambia', 'Zimbabwe']);
+/** Hemisphere for a place: the catalog entry, else any catalog place in the same country, else the southern-country list, else north. */
+function hemisphereOf(city: string, country: string): 'N' | 'S' {
+  const l = LOCATIONS.find(x => x.city === city && x.country === country) ?? LOCATIONS.find(x => x.country === country);
+  return l?.hemisphere ?? (SOUTHERN.has(country) ? 'S' : 'N');
+}
 /**
- * Move or edit a team's home. Climate and hemisphere come from the catalog when the place is known; an unknown place needs a climate.
+ * Move or edit a team's home. Climate and hemisphere come from the catalog when the place is known; an unknown place needs a climate
+ * (its hemisphere is inferred from the country unless given).
  * The dome choice is kept unless given.
  */
 export function setHome(team: Team, site: Partial<HomeSite> & { city: string; country: string }): Team {
@@ -42,7 +51,7 @@ export function setHome(team: Team, site: Partial<HomeSite> & { city: string; co
   const climate = site.climate ?? l?.climate;
   if (!climate) throw new Error(`unknown place ${site.city}, ${site.country}: choose a climate type`);
   const state = site.state ?? l?.state;
-  const home: HomeSite = { city: site.city, ...(state ? { state } : {}), country: site.country, climate, hemisphere: site.hemisphere ?? l?.hemisphere ?? 'N', dome: site.dome ?? team.home.dome };
+  const home: HomeSite = { city: site.city, ...(state ? { state } : {}), country: site.country, climate, hemisphere: site.hemisphere ?? hemisphereOf(site.city, site.country), dome: site.dome ?? team.home.dome };
   return { ...team, city: site.city, home };
 }
 export type TeamIdentity = Pick<Team, 'id' | 'city' | 'nickname' | 'abbreviation' | 'colors'>;
