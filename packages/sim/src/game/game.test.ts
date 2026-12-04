@@ -40,7 +40,9 @@ test('broadcast is short (15–30 minutes), huddles are cuts, and gap kinds foll
   for (const p of g.plays.filter(p => p.gap.kind === 'huddle')) { expect(p.gap.seconds).toBeGreaterThanOrEqual(1); expect(p.gap.seconds).toBeLessThanOrEqual(2); }
   for (const p of g.plays.filter(p => p.gap.kind === 'hurry' || p.gap.kind === 'spike')) { expect(p.gap.seconds).toBeGreaterThan(1); expect(p.gap.seconds).toBeLessThanOrEqual(10); }
   const late = g.plays.filter(p => p.quarter === 4 && p.clockBefore < 120 && p.phase === 'scrimmage');
-  if (late.some(() => g.decisions.some(d => d.kind === 'tempo' && d.note.includes('hurry')))) expect(late.some(p => p.gap.kind === 'hurry')).toBe(true);
+  // A trailing offense in the last two minutes snaps in a hurry (it may score on its first snap, so ask only when it ran several).
+  const chasing = late.filter(p => p.kind === 'play' && p.scoreBefore[p.offense] < p.scoreBefore[p.offense === 'home' ? 'away' : 'home']);
+  if (chasing.length >= 3) expect(chasing.some(p => p.gap.kind === 'hurry' || p.gap.kind === 'spike')).toBe(true);
 });
 test('across 20 games: kickoffs, punts, field goals, a two-point try or safety, penalties and both teams scoring all appear', async () => {
   const gs = await sims(20, s => simulateGame(opts(100 + s))), phases = new Set(gs.flatMap(g => g.plays.map(p => p.phase)));

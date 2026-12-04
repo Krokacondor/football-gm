@@ -44,7 +44,8 @@ export function evaluateThrow(w: World, qb: Actor, r: Actor): ThrowEval {
   return { target: r.id, x, y, flight: T, open: Math.min(sep, lane + 0.5) };
 }
 
-export const perceivedOpen = (rng: Rng, e: ThrowEval, qb: Actor, ctx: RatingCtx) => e.open + rng.normal(0, 2.1 * (1 - effective(qb, 'fieldVision', ctx) / 110));
+/** `mul`: how much the pre-snap read sharpened (< 1) or clouded (> 1) his eyes. */
+export const perceivedOpen = (rng: Rng, e: ThrowEval, qb: Actor, ctx: RatingCtx, mul = 1) => e.open + rng.normal(0, 2.1 * (1 - effective(qb, 'fieldVision', ctx) / 110) * mul);
 
 /** Widest running lane ahead of the quarterback. */
 export function laneAhead(w: World, qb: Actor): { a: number; c: number } {
@@ -90,7 +91,7 @@ export const qbPass: Brain = (qb, w) => {
   const m = qb.mem;
   const quick = play.tags.includes('quick');
   const pa = play.playAction, fakeT = pa ? (gun ? 0.55 : 0.7) : 0, fs = (w.shared.fakeSign as number) ?? 1;
-  if (m.nextRead === undefined) { m.nextRead = (quick ? 0.95 : gun ? 1.5 : play.dropSteps === 3 ? 1.0 : 1.55) + fakeT; m.readI = 0; m.felt = 0; m.lastLane = 0; m.waits = 0; m.fakeSign = fs; }
+  if (m.nextRead === undefined) { m.nextRead = (quick ? 0.95 : gun ? 1.5 : play.dropSteps === 3 ? 1.0 : 1.55) + fakeT + ((w.shared.readMul as number ?? 1) - 1) * 0.5; m.readI = 0; m.felt = 0; m.lastLane = 0; m.waits = 0; m.fakeSign = fs; }
   // Play-action: ride the fake with the back, then set (or roll away from the fake on a boot; reads start once outside the box).
   if (pa && w.t < fakeT) { go(qb, w, gun ? qb.x : -3.2, w.losY + fs * (gun ? 0.3 : 0.5), { k: 0.6 }); return; }
   if (pa?.boot && !m.pendingTarget) {
@@ -131,13 +132,13 @@ export const qbPass: Brain = (qb, w) => {
   const ready = (r.mem.broke === true || (QUICK_READY.has(route) && (r.mem.wi as number ?? 0) >= 1)) && r.x > -2;
   if (!ready && (m.waits as number) < (readI === 0 ? 5 : 3) && !m.felt) { m.waits = (m.waits as number) + 1; m.nextRead = w.t + 0.2; return; }
   m.waits = 0;
-  const e = evaluateThrow(w, qb, r), see = perceivedOpen(w.rng, e, qb, ctx), dist = Math.hypot(e.x - qb.x, e.y - qb.y);
+  const e = evaluateThrow(w, qb, r), see = perceivedOpen(w.rng, e, qb, ctx, w.shared.noiseMul as number ?? 1), dist = Math.hypot(e.x - qb.x, e.y - qb.y);
   const need = 1.2 + Math.max(0, e.x - 8) * 0.09 - lap * 0.3 - (m.felt ? 0.7 : 0) - (heat < 2.5 ? 0.4 : 0);
   const ok = ready && see > need && dist <= 48;
   w.log.add({ kind: 'read', actors: [qb.id, r.id], inputs: { seen: Math.round(Math.max(0, see) * 10) / 10, actual: Math.round(Math.max(0, e.open) * 10) / 10, need: Math.round(need * 10) / 10 },
     ok, outcome: !ready ? `${r.slot} not ready, moves on` : ok ? `sees ${r.slot} open, throws` : `${r.slot} covered, moves on` });
   if (ok) { m.pendingTarget = r.id; m.releaseAt = w.t + releaseDelay(qb, ctx); m.hurried = heat < 2.5 ? 1.7 : m.felt ? 1.25 : 1; return; }
-  m.readI = readI + 1; m.nextRead = w.t + readDuration(qb, ctx) * (m.felt ? 0.7 : 1);
+  m.readI = readI + 1; m.nextRead = w.t + readDuration(qb, ctx) * (m.felt ? 0.7 : 1) * (w.shared.readMul as number ?? 1);
   if ((m.readI as number) >= 3 && w.t - (m.lastLane as number) > 0.4) { m.lastLane = w.t; if (tryLane(w, qb, 'reads covered')) return; }
   if ((m.felt && heat < 2.2 && lap >= 1 && Math.abs(qb.y - w.losY) > 3.6) || w.t > 5.2) {
     w.log.add({ kind: 'decision', actors: [qb.id], inputs: {}, ok: true, outcome: 'throws it away' });

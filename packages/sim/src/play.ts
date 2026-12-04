@@ -4,7 +4,7 @@ import { defenseLineup, makeActor, offenseLineup, type Actor } from './actors.js
 import { CheckLog, type Check } from './checks.js';
 import { DT, MAX_PLAY_SECONDS } from './constants.js';
 import { stepWorld, type World } from './engine.js';
-import { alignDefense, alignOffense, receiverRanks } from './playbook/align.js';
+import { alignDefense, alignOffense, receiverRanks, type Alignment } from './playbook/align.js';
 import { frontOf } from './playbook/core.js';
 import { mirrorFormation, type DefenseCall, type Library, type OffensePlay } from './playbook/schema.js';
 import type { Flag } from './game/penalties.js';
@@ -13,6 +13,7 @@ import { setupPlay } from './setup.js';
 import { foulCheck } from './game/penalties.js';
 import type { PreSnap } from './presnap/index.js';
 import { adjustAt, moverAt } from './presnap/motion.js';
+import { DB_ROLES, disguisedSpot } from './presnap/disguise.js';
 
 export interface PlayInput {
   offense: Team; defense: Team; play: OffensePlay; call: DefenseCall;
@@ -71,12 +72,17 @@ export function buildWorld(i: PlayInput): World {
   const off = motion ? offPre.map(a => (a.slot === motion.slot ? { slot: a.slot, x: motion.to.x, y: motion.to.y } : a)) : offPre, ranks = receiverRanks(off, i.losY);
   const is34 = 'NT' in i.defense.depth.defense;
   const front = frontOf(i.library, i.call, is34), def = alignDefense(front, i.call, off, ranks, i.losY);
-  const defPre = motion ? alignDefense(front, i.call, offPre, receiverRanks(offPre, i.losY), i.losY) : def;
+  const preRaw = motion ? alignDefense(front, i.call, offPre, receiverRanks(offPre, i.losY), i.losY) : def;
+  // Disguise: the secondary stands in the shell it shows (no more than 8 yd from its real spot) and plays its real coverage from there.
+  const shown = i.presnap?.shown ?? null, dbRole = (slot: string) => DB_ROLES.has(front.slots.find(s => s.slot === slot)?.role ?? '');
+  const disguise = (real: Alignment[], look: Alignment[]) => real.map(a => (dbRole(a.slot) ? { slot: a.slot, ...disguisedSpot(look.find(l => l.slot === a.slot)!, a) } : a));
+  const start = shown ? disguise(def, alignDefense(front, { ...i.call, shell: shown }, off, ranks, i.losY)) : def;
+  const defPre = shown ? disguise(preRaw, alignDefense(front, { ...i.call, shell: shown }, offPre, receiverRanks(offPre, i.losY), i.losY)) : preRaw;
   const oLine = offenseLineup(i.offense, formation.personnel, i.fatigue), dLine = defenseLineup(i.defense, front, i.fatigue);
   const tags = situationTags(i);
   const actors = [
     ...off.map(a => makeActor(oLine.get(a.slot)!, 'O', a.slot, a.x, a.y, i.fatigue.get(oLine.get(a.slot)!.id) ?? 0, tags)),
-    ...def.map(a => makeActor(dLine.get(a.slot)!, 'D', a.slot, a.x, a.y, i.fatigue.get(dLine.get(a.slot)!.id) ?? 0, tags)),
+    ...start.map(a => makeActor(dLine.get(a.slot)!, 'D', a.slot, a.x, a.y, i.fatigue.get(dLine.get(a.slot)!.id) ?? 0, tags)),
   ];
   const w: World = {
     t: 0, rng: createRng(i.seed), actors, byId: new Map(actors.map(a => [a.id, a])), brains: new Map(),
@@ -89,6 +95,14 @@ export function buildWorld(i: PlayInput): World {
   w.log = new CheckLog(() => w.t);
   w.shared.snapPos = Object.fromEntries(actors.map(a => [a.id, { x: a.x, y: a.y }]));
   if (motion) w.byId.get(`O:${motion.slot}`)!.mem.motion = true;
+  // The quarterback's pre-snap read: a right read speeds his progression and sharpens his eyes; fooled by a disguise, the opposite.
+  const read = i.presnap?.read;
+  w.shared.readMul = read ? (read.ok ? 0.85 : shown ? 1.25 : 1) : 1;
+  w.shared.noiseMul = read ? (read.ok ? 0.85 : shown ? 1.3 : 1) : 1;
+  if (read) w.log.add({ kind: 'recognition', actors: ['O:QB'], inputs: { margin: Math.round(read.margin) }, margin: read.margin, ok: read.ok,
+    outcome: read.ok ? `QB reads ${i.call.shell}` : shown ? `QB fooled: shown ${shown}` : 'QB unsure of the coverage' });
+  const miss = i.presnap?.protectionMiss;
+  if (miss) w.log.add({ kind: 'recognition', actors: ['O:C', `D:${miss}`], inputs: {}, ok: false, outcome: `protection misses the ${miss} blitz` });
   return w;
 }
 

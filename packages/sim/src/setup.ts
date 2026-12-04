@@ -39,7 +39,9 @@ export function setupPlay(w: World): void {
   }
   w.carrierBrain = carrier;
   if (play.kind === 'pass') {
-    const rushers = Object.entries(cover).filter(([, c]) => c.kind === 'rush').map(([s]) => s);
+    // A blitzer the protection call missed is nobody's assignment: he comes free.
+    const miss = (w.shared.presnap as { protectionMiss?: string | null } | undefined)?.protectionMiss;
+    const rushers = Object.entries(cover).filter(([, c]) => c.kind === 'rush').map(([s]) => s).filter(s => s !== miss);
     const fakeRb = play.playAction ? 'RB' : undefined;
     let blocks = protectionRules(play, w.shared.offAlign as Alignment[], w.shared.defAlign as Alignment[], rushers).filter(b => b.blocker !== play.screen?.target && b.blocker !== fakeRb);
     if (play.playAction?.boot) {
