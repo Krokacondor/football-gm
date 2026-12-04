@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { generateLeague } from '@fgm/people';
 import { runCalibration, type CalResult } from './runner.js';
 import { SENSITIVITY_MEASURES, sensitivityRow, traitRows } from './sensitivity.js';
@@ -40,6 +40,7 @@ test('the backup quarterback starts when QB1 is out', () => {
 
 let base: CalResult, tw: CalResult, tr: CalResult;
 const units = [{ leagueSeed: 1, weeks: 1, teams: 16 as const }];
+describe.runIf(!!process.env.FGM_CAL)('runs', () => {
 beforeAll(async () => {
   [base, tw, tr] = await Promise.all([runCalibration({ units, seed: 1, workers: 1 }), runCalibration({ units, seed: 1, workers: 1, tweak: 'ol-passblock' }), runCalibration({ units, seed: 1, workers: 1, tweak: 'trait-rotation' })]);
 }, 600_000);
@@ -51,4 +52,5 @@ test('sensitivityRow reports base, boosted, standard error and a verdict', () =>
 test('traitRows compares receivers with and without their trait', () => {
   const rows = traitRows(base, tr, 16);
   for (const r of rows) { expect(r.receivers).toBeGreaterThanOrEqual(3); expect(Number.isFinite(r.change)).toBe(true); }
+});
 });

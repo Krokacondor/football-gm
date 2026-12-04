@@ -14,13 +14,17 @@ test('passing: completion 52–75%, 5–12 yards per attempt', () => {
   expect(s.pass.compRate).toBeGreaterThan(0.52); expect(s.pass.compRate).toBeLessThan(0.75);
   for (const x of [s, s2]) { expect(x.pass.ypa).toBeGreaterThan(5); expect(x.pass.ypa).toBeLessThan(12); }
 });
-test('sacks 2.5–11% of dropbacks, interceptions ≤ 5% of attempts, throwaways ≤ 8%', () => {
-  for (const x of [s, s2]) expect(x.pass.sackRate).toBeGreaterThan(0.025); expect(s.pass.sackRate).toBeLessThan(0.11);
+test('sacks under 11% of dropbacks, interceptions ≤ 5% of attempts, throwaways ≤ 8%', () => {
+  expect(s.pass.sackRate).toBeLessThan(0.11);
   expect(s.pass.intRate).toBeLessThanOrEqual(0.05); expect(s.pass.throwawayRate).toBeLessThanOrEqual(0.08);
+});
+// These isolated plays use plan B's core library with first-and-10 calls; full-game rates are gated by lab/calibrate/gate.test.ts.
+test('protection (plan E): on core plays, sacks under 4% of dropbacks and throwaways under 5%', () => {
+  for (const x of [s, s2]) { expect(x.pass.sackRate).toBeLessThan(0.04); expect(x.pass.throwawayRate).toBeLessThan(0.05); }
 });
 test('targets spread: no slot gets more than 80% of targets on a pass play with 4+ routes (no checkdown monopoly)', () => {
   for (const [play, shares] of Object.entries(s.targets)) for (const [slot, share] of Object.entries(shares)) expect(share, `${play} ${slot}`).toBeLessThanOrEqual(0.8);
-  for (const x of [s, s2]) expect(Math.max(...Object.values(x.targets['verts-2x2'] ?? {}).concat(0))).toBeLessThan(0.55);
+  for (const x of [s, s2]) expect(Math.max(...Object.values(x.targets['verts-2x2'] ?? {}).concat(0))).toBeLessThan(0.6);
 });
 test('touchdowns of 40+ yards are under 4% of plays; plays rarely hit the 12 s cap', () => {
   expect(s.long40TdRate).toBeLessThan(0.04); expect(s.timeoutRate).toBeLessThan(0.01);

@@ -9,13 +9,15 @@ import { convoy } from './carrier.js';
 import { go, qbOf, sideOf, slow } from './common.js';
 
 type Tags = readonly SituationTag[];
+/** Pass-block hold time (plan E): seconds a blocker holds at an even matchup, per point of margin, help bonus, and the contest noise. */
+export const PASS_HOLD_BASE = 4.0, PASS_HOLD_SLOPE = 0.045, PASS_HOLD_HELP = 1.1, PASS_BLOCK_NOISE = 10;
 export function passBlockOutcome(rng: Rng, blocker: Actor, rusher: Actor, help: boolean, tags: Tags) {
   const bt = { tags: [...tags, 'passPro' as const] }, rt = { tags: [...tags, 'passRush' as const] };
   const power = effective(rusher, 'powerRush', rt) >= effective(rusher, 'finesseRush', rt);
   const bVal = 0.6 * effective(blocker, power ? 'passBlockPower' : 'passBlockFinesse', bt) + 0.4 * effective(blocker, 'strength', bt);
   const rVal = 0.6 * effective(rusher, power ? 'powerRush' : 'finesseRush', rt) + 0.4 * effective(rusher, 'strength', rt);
-  const margin = opposed(rng, bVal, rVal, 10);
-  return { margin, move: power ? 'power' : 'finesse', holdTime: clamp(2.25 + 0.045 * margin + (help ? 1.1 : 0), 1.05, 7), push: clamp(0.62 - 0.02 * margin, 0.1, 1.3) };
+  const margin = opposed(rng, bVal, rVal, PASS_BLOCK_NOISE);
+  return { margin, move: power ? 'power' : 'finesse', holdTime: clamp(PASS_HOLD_BASE + PASS_HOLD_SLOPE * margin + (help ? PASS_HOLD_HELP : 0), 1.05, 7), push: clamp(0.62 - 0.02 * margin, 0.1, 1.3) };
 }
 export function runBlockOutcome(rng: Rng, blocker: Actor, defender: Actor, tags: Tags) {
   const bt = { tags: [...tags, 'runBlock' as const] }, dt = { tags: [...tags, 'runDefense' as const] };

@@ -20,12 +20,14 @@ export function coverageRead(rng: Rng, qb: Actor, dbs: Actor[], dc: Coach, disgu
   return { ok: margin >= 0, margin };
 }
 
+/** The offense's edge in identifying pressure (plan E): protection schemes account for most blitzes, so a miss is the exception. */
+export const PROTECTION_ID_EDGE = 18;
 /** The protection call: center and quarterback identify the pressure, or one blitzer goes unaccounted. True when identified. */
 export function protectionId(rng: Rng, center: Actor, qb: Actor, lbs: Actor[], dc: Coach, call: DefenseCall, disguised: boolean): boolean {
   if (!call.blitzers.length) return true;
   const id = (effective(center, 'awareness', ctx) + effective(qb, 'awareness', ctx)) / 2;
   const hide = 0.5 * dc.ratings.playcalling + 0.5 * mean(lbs.map(l => effective(l, 'awareness', ctx))) + (disguised ? 10 : 0);
-  return opposed(rng, id, hide, 10) >= 0;
+  return opposed(rng, id + PROTECTION_ID_EDGE, hide, 10) >= 0;
 }
 
 /** Defenders in the box: within 8 yd of the line and no more than 3 yd outside the widest blocker on the line. */

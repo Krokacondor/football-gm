@@ -9,11 +9,11 @@ import { gamesToRun, planUnits, runCalibration, weeksPerUnit } from './runner.js
  * One shared run; each tuning task adds a describe for its area. Skipped in `npm test`.
  */
 export const AREAS: Record<string, string[]> = {
-  protection: ['sacks', 'sackPerDropback', 'scramblePerDropback'],
+  protection: ['sackPerDropback', 'scramblePerDropback'],
   run: ['ypc', 'stuffRate', 'runs20', 'fumblesLost'],
   pass: ['compPct', 'ypa', 'intPct', 'passes20', 'shareWR', 'shareTE', 'shareRB'],
   penalties: ['penalties'],
-  flow: ['plays', 'drives', 'thirdDown', 'thirdDistance', 'fourthTries', 'fourthLong', 'points'],
+  flow: ['sacks', 'plays', 'drives', 'thirdDown', 'thirdDistance', 'fourthTries', 'fourthLong', 'points'],
   kicking: ['fgPct', 'fga', 'fg40', 'fg50', 'krFumble'],
   spread: ['homeWin', 'totalMedian', 'totalsUnder30', 'totals60', 'marginMedian', 'blowouts', 'oneScore', 'overtime',
     'strength.low', 'strength.top', 'strength.upsetsTop', 'strength.rising',
@@ -36,4 +36,5 @@ describe.runIf(!!process.env.FGM_CAL)('calibration gate', () => {
     if (process.env.FGM_CAL_REPORT) writeFileSync(process.env.FGM_CAL_REPORT, formatReport(r, { title: 'gate', commit: 'working tree', wallSeconds: (Date.now() - t0) / 1000 }));
   }, 3_600_000);
   test('the run completes', () => { expect(rows.length).toBeGreaterThan(0); });
+  describe('protection', () => { test('sacks, sack rate and scrambles in band', () => checkArea('protection')); });
 });

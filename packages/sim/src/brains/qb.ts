@@ -73,6 +73,21 @@ function tryLane(w: World, qb: Actor, why: string): boolean {
   return ok;
 }
 
+/** Pressured throwaway (plan E): with a rusher this close and the read covered, the QB may get rid of the ball rather than take the sack. */
+export const PRESSURE_AWAY_HEAT = 2.0;
+/** Depth past the line (yd) at which a receiver is a hot target once the QB feels the rush. */
+export const HOT_DEPTH = 1.5;
+export const pressureAwayChance = (qb: Actor, ctx: RatingCtx) => clamp(0.02 + 0.003 * effective(qb, 'awareness', ctx), 0.04, 0.4);
+/** Throw it away legally: out of bounds from outside the tackle box, otherwise at the feet of the nearest eligible receiver (no grounding). */
+function throwAway(w: World, qb: Actor, why: string): void {
+  w.log.add({ kind: 'decision', actors: [qb.id], inputs: {}, ok: true, outcome: `throws it away (${why})` });
+  if (Math.abs(qb.y - w.losY) > 3.6) { launch(w, qb, 8, (qb.y >= w.losY ? 1 : -1) * 30, 1.1, null); return; }
+  const rs = w.actors.filter(a => a.side === 'O' && w.play?.routes?.[a.slot]).sort((a, b) => Math.hypot(a.x - qb.x, a.y - qb.y) - Math.hypot(b.x - qb.x, b.y - qb.y));
+  const r = rs[0];
+  if (!r) { launch(w, qb, 8, (qb.y >= w.losY ? 1 : -1) * 30, 1.1, null); return; }
+  launch(w, qb, r.x - 1.5, r.y, 0.45 + Math.hypot(r.x - qb.x, r.y - qb.y) / 25, null);
+}
+
 export function throwTo(w: World, qb: Actor, e: ThrowEval, hurried: number, ctx: RatingCtx): void {
   const target = w.byId.get(e.target)!, dist = Math.hypot(e.x - qb.x, e.y - qb.y);
   const s = throwScatter(w.rng, qb, dist, hurried, ctx.tags, qb.mem.boot === 1, w.shared.wind as Wind | undefined), off = Math.hypot(s.dx, s.dy);
@@ -129,7 +144,8 @@ export const qbPass: Brain = (qb, w) => {
   if (w.t < (m.nextRead as number) || reads.length === 0) return;
   const readI = m.readI as number, lap = Math.floor(readI / reads.length), r = w.byId.get(`O:${reads[readI % reads.length]}`)!;
   const route = play.routes?.[r.slot]?.route ?? 'go';
-  const ready = (r.mem.broke === true || (QUICK_READY.has(route) && (r.mem.wi as number ?? 0) >= 1)) && r.x > -2;
+  // Hot throw (plan E): with the rush felt, a receiver already past the line is a target before he finishes his break.
+  const ready = (r.mem.broke === true || (QUICK_READY.has(route) && (r.mem.wi as number ?? 0) >= 1) || (!!m.felt && r.x > HOT_DEPTH)) && r.x > -2;
   if (!ready && (m.waits as number) < (readI === 0 ? 5 : 3) && !m.felt) { m.waits = (m.waits as number) + 1; m.nextRead = w.t + 0.2; return; }
   m.waits = 0;
   const e = evaluateThrow(w, qb, r), see = perceivedOpen(w.rng, e, qb, ctx, w.shared.noiseMul as number ?? 1), dist = Math.hypot(e.x - qb.x, e.y - qb.y);
@@ -139,10 +155,11 @@ export const qbPass: Brain = (qb, w) => {
     ok, outcome: !ready ? `${r.slot} not ready, moves on` : ok ? `sees ${r.slot} open, throws` : `${r.slot} covered, moves on` });
   if (ok) { m.pendingTarget = r.id; m.releaseAt = w.t + releaseDelay(qb, ctx); m.hurried = heat < 2.5 ? 1.7 : m.felt ? 1.25 : 1; return; }
   m.readI = readI + 1; m.nextRead = w.t + readDuration(qb, ctx) * (m.felt ? 0.7 : 1) * (w.shared.readMul as number ?? 1);
-  if ((m.readI as number) >= 3 && w.t - (m.lastLane as number) > 0.4) { m.lastLane = w.t; if (tryLane(w, qb, 'reads covered')) return; }
-  if ((m.felt && heat < 2.2 && lap >= 1 && Math.abs(qb.y - w.losY) > 3.6) || w.t > 5.2) {
-    w.log.add({ kind: 'decision', actors: [qb.id], inputs: {}, ok: true, outcome: 'throws it away' });
-    const s = qb.y >= w.losY ? 1 : -1;
-    launch(w, qb, 8, s * 30, 1.1, null);
+  if (m.felt && heat < PRESSURE_AWAY_HEAT && !m.awayTried) {
+    m.awayTried = 1; const p = pressureAwayChance(qb, ctx), ok = w.rng.chance(p);
+    w.log.add({ kind: 'decision', actors: [qb.id], inputs: { heat: Math.round(heat * 10) / 10 }, chance: p, ok, outcome: ok ? 'gets rid of it under pressure' : 'holds on under pressure' });
+    if (ok) { throwAway(w, qb, 'pressure'); return; }
   }
+  if ((m.readI as number) >= 3 && w.t - (m.lastLane as number) > 0.4) { m.lastLane = w.t; if (tryLane(w, qb, 'reads covered')) return; }
+  if ((m.felt && heat < 2.2 && lap >= 1 && Math.abs(qb.y - w.losY) > 3.6) || w.t > 5.2) throwAway(w, qb, 'nothing open');
 };
