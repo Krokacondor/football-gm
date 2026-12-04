@@ -5,7 +5,7 @@ import { LIBRARY } from '../playbook/library/index.js';
 import { byId, withFlex } from '../testkit.js';
 import { offseasonRebuild, weeklyPlaybookUpdate } from './changes.js';
 import { generatePlaybook, validatePlaybook, type Playbook } from './playbook.js';
-import type { UsageSummary } from './scout.js';
+import type { UsageSummary } from './opponent.js';
 
 vi.setConfig({ testTimeout: 60000 });
 const L = generateLeague(7, 16), OCs = L.teams.map(t => L.coaches.find(c => c.id === t.coachIds.OC)!);

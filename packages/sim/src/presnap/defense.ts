@@ -2,7 +2,7 @@ import type { Rng } from '@fgm/core';
 import type { Coach } from '@fgm/people';
 import type { Actor } from '../actors.js';
 import type { GamePlan } from '../books/gameplan.js';
-import type { OpponentScout } from '../books/scout.js';
+import type { OpponentReport } from '../books/opponent.js';
 import { defenseTaste, tasteScore } from '../books/taste.js';
 import { clamp } from '../checks.js';
 import type { DefenseCall, FormationFamily, Front, Library, Personnel } from '../playbook/schema.js';
@@ -52,15 +52,15 @@ export const defenseFreedom = (dc: Coach, caller: Actor): number =>
   clamp((0.75 * (0.4 * dc.personality.flexibility + 0.6 * effective(caller, 'awareness', { tags: [] }))) / 100, 0.05, 0.9);
 
 /**
- * A film-study alert: the caller's sense of what this formation does (this game's calls blended with the scouting report at weight
- * n/(n+6), blurred by his play recognition and the coordinator's scouting). He calls it out when one kind looks likely enough.
+ * A film-study alert: the caller's sense of what this formation does (this game's calls blended with the game-planning report at weight
+ * n/(n+6), blurred by his play recognition and the coordinator's game planning). He calls it out when one kind looks likely enough.
  */
-export function alertFor(rng: Rng, caller: Actor, dc: Coach, formationId: string, tendency: Tendency, scout: OpponentScout | null, sit: Situation): AlertKind | null {
+export function alertFor(rng: Rng, caller: Actor, dc: Coach, formationId: string, tendency: Tendency, report: OpponentReport | null, sit: Situation): AlertKind | null {
   void sit;
-  const pr = effective(caller, 'playRecognition', { tags: [] }), passRate = scout?.offense.passRate ?? 0.55, screenRate = scout?.offense.screenRate ?? 0.08;
+  const pr = effective(caller, 'playRecognition', { tags: [] }), passRate = report?.offense.passRate ?? 0.55, screenRate = report?.offense.screenRate ?? 0.08;
   const prior: Record<AlertKind, number> = { run: 1 - passRate, pass: Math.max(0, passRate - screenRate), screen: screenRate };
   const t = tendency[formationId] ?? { run: 0, pass: 0, screen: 0 }, n = t.run + t.pass + t.screen;
-  const sd = 0.15 * (1 - pr / 100) * (1 - dc.ratings.scouting / 200), bar = 0.75 - (0.15 * (pr - 50)) / 50;
+  const sd = 0.15 * (1 - pr / 100) * (1 - dc.ratings.gamePlanning / 200), bar = 0.75 - (0.15 * (pr - 50)) / 50;
   let best: AlertKind | null = null, top = -Infinity;
   for (const k of ['run', 'pass', 'screen'] as const) {
     const share = (t[k] + 6 * prior[k]) / (n + 6) + rng.normal(0, sd);

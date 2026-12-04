@@ -3,7 +3,7 @@ import type { Personnel } from '../playbook/schema.js';
 import { defenseTaste, offenseTaste } from './taste.js';
 
 /** What a staff expects from an opponent: rates 0…1 for each side's tendencies. */
-export interface OpponentScout {
+export interface OpponentReport {
   offense: { passRate: number; deepRate: number; screenRate: number; personnel: Partial<Record<Personnel, number>> };
   defense: { blitzRate: number; manRate: number; lightBoxRate: number };
 }
@@ -14,7 +14,7 @@ export type UsageSummary = Record<string, { calls: number; successes: number }>;
 export const isSuccess = (down: number, distance: number, gain: number): boolean => gain >= distance * (down <= 1 ? 0.4 : down === 2 ? 0.6 : 1);
 
 /** Week-1 tendencies, estimated from the opposing coordinators' preferences (there is no film yet). */
-export function scoutFromCoach(oc: Coach, dc: Coach): OpponentScout {
+export function reportFromCoach(oc: Coach, dc: Coach): OpponentReport {
   const p = oc.preferences, d = dc.preferences, t = offenseTaste(oc), dt = defenseTaste(dc);
   const raw: Partial<Record<Personnel, number>> = { '11': 0.55, '12': 0.18 + 0.1 * t.heavy, '21': 0.1 + 0.06 * t.heavy, '10': 0.05 + 0.05 * t.spread, '13': 0.03 + 0.03 * t.heavy };
   for (const k of Object.keys(raw) as Personnel[]) raw[k] = Math.max(0.01, raw[k]!);

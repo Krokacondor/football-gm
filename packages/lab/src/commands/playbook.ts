@@ -1,5 +1,5 @@
 import type { League, Team } from '@fgm/people';
-import { buildGamePlan, frontOf, generatePlaybook, LIBRARY, OFF_SITUATIONS, DEF_SITUATIONS, scoutFromCoach, type OffensePlay, type DefenseCall, type Playbook } from '@fgm/sim';
+import { buildGamePlan, frontOf, generatePlaybook, LIBRARY, OFF_SITUATIONS, DEF_SITUATIONS, reportFromCoach, type OffensePlay, type DefenseCall, type Playbook } from '@fgm/sim';
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const coachOf = (L: League, t: Team, r: 'OC' | 'DC') => L.coaches.find(c => c.id === t.coachIds[r])!;
@@ -31,7 +31,7 @@ function defenseLines(ids: string[]): string[] {
 /** One team's offensive and defensive books, and this week's game plans against an opponent. No scheme labels: numbers only. */
 export function playbookReport(league: League, teamId: string, vsId?: string): string {
   const t = league.teams.find(x => x.id === teamId)!, opp = league.teams.find(x => x.id === (vsId ?? league.teams.find(y => y.id !== teamId)!.id))!;
-  const sc = scoutFromCoach(coachOf(league, opp, 'OC'), coachOf(league, opp, 'DC'));
+  const sc = reportFromCoach(coachOf(league, opp, 'OC'), coachOf(league, opp, 'DC'));
   const out: string[] = [`${t.city} ${t.nickname} vs ${opp.city} ${opp.nickname}`];
   for (const [side, role] of [['offense', 'OC'], ['defense', 'DC']] as const) {
     const coach = coachOf(league, t, role), book = generatePlaybook(coach, side, LIBRARY);

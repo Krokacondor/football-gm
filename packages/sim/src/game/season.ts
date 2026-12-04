@@ -2,7 +2,7 @@ import type { Coach, League, Team } from '@fgm/people';
 import { weeklyPlaybookUpdate, type PlaybookChange } from '../books/changes.js';
 import { buildGamePlan, type GamePlan } from '../books/gameplan.js';
 import { generatePlaybook, type Playbook } from '../books/playbook.js';
-import { scoutFromCoach, type OpponentScout, type UsageSummary } from '../books/scout.js';
+import { reportFromCoach, type OpponentReport, type UsageSummary } from '../books/opponent.js';
 import { LIBRARY } from '../playbook/library/index.js';
 import type { Library, Personnel } from '../playbook/schema.js';
 import { simulateGame, type GameRecord } from './game.js';
@@ -19,7 +19,7 @@ export function pairings(teamIds: string[], week: number): [home: string, away: 
 }
 
 /** What the film shows: an opponent's tendencies from its season's calls, blended with the coach-based prior until there is enough of it. */
-export function scoutFromUsage(usage: UsageSummary, lib: Library, prior: OpponentScout): OpponentScout {
+export function reportFromUsage(usage: UsageSummary, lib: Library, prior: OpponentReport): OpponentReport {
   const off = lib.offense.filter(p => usage[p.id]), def = lib.defense.filter(d => usage[d.id]);
   const calls = (id: string) => usage[id]?.calls ?? 0;
   const no = off.reduce((a, p) => a + calls(p.id), 0), nd = def.reduce((a, d) => a + calls(d.id), 0);
@@ -49,7 +49,7 @@ export interface SeasonResult { records: SeasonRecord[]; changes: PlaybookChange
   injuries: (Injury & { teamId: string; week: number })[] }
 
 /**
- * Run a league week by week: each team builds its game plans against the week's opponent (scouted from its coordinators in week 1,
+ * Run a league week by week: each team builds its game plans against the week's opponent (game-planned from its coordinators in week 1,
  * then from its calls so far), plays, folds the game's usage into its season totals, and updates its books (spec §11).
  * Yields to the event loop between games. `plans` holds each team's offensive game plan for every week. Injuries carry week to week
  * (out N weeks misses the next N games); `preseasonWeeks` are played first (fewer injuries, August weather), out of the standings.
@@ -84,9 +84,9 @@ export async function runSeason(i: { league: League; weeks: number; seed: number
     heal(week, games, teams);
   }
 
-  const scoutOf = (opp: Team, week: number) => { const prior = scoutFromCoach(coach(opp, 'OC'), coach(opp, 'DC')); return week === 1 ? prior : scoutFromUsage(totals.get(opp.id)!, lib, prior); };
+  const reportOf = (opp: Team, week: number) => { const prior = reportFromCoach(coach(opp, 'OC'), coach(opp, 'DC')); return week === 1 ? prior : reportFromUsage(totals.get(opp.id)!, lib, prior); };
   const planFor = (t: Team, opp: Team, week: number) => {
-    const b = books.get(t.id)!, sc = scoutOf(opp, week), prev = last.get(t.id) ?? null, usage = totals.get(t.id)!;
+    const b = books.get(t.id)!, sc = reportOf(opp, week), prev = last.get(t.id) ?? null, usage = totals.get(t.id)!;
     const mk = (side: 'offense' | 'defense') => buildGamePlan({ book: b[side], coach: coach(t, side === 'offense' ? 'OC' : 'DC'), team: t, opponent: sc, opponentId: opp.id, previous: prev?.[side] ?? null, usage, week, lib });
     const p = { offense: mk('offense'), defense: mk('defense') };
     last.set(t.id, p); plans[t.id].push(p.offense);
@@ -98,7 +98,7 @@ export async function runSeason(i: { league: League; weeks: number; seed: number
     const teams = pairings(ids, week), games: GameRecord[] = [], unavailable = out();
     for (const [k, [h, a]] of teams.entries()) {
       const H = team(h), A = team(a);
-      const g = simulateGame({ unavailable, league: L, homeId: h, awayId: a, seed: i.seed * 100003 + week * 101 + k, plans: { home: planFor(H, A, week), away: planFor(A, H, week) }, scouts: { home: scoutOf(A, week), away: scoutOf(H, week) }, week });
+      const g = simulateGame({ unavailable, league: L, homeId: h, awayId: a, seed: i.seed * 100003 + week * 101 + k, plans: { home: planFor(H, A, week), away: planFor(A, H, week) }, reports: { home: reportOf(A, week), away: reportOf(H, week) }, week });
       i.onGame?.(g, week); games.push(g);
       const rh = records.get(h)!, ra = records.get(a)!, f = g.final;
       rh.pf += f.home; rh.pa += f.away; ra.pf += f.away; ra.pa += f.home;

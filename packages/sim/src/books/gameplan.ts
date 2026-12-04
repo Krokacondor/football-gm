@@ -5,8 +5,8 @@ import type { DefenseCall, Library, OffensePlay } from '../playbook/schema.js';
 import { DEF_SITUATIONS, OFF_SITUATIONS, personnelAnswer } from '../playbook/situations.js';
 import { rosterFit, type RosterFit } from './fit.js';
 import type { Playbook } from './playbook.js';
-import type { OpponentScout, UsageSummary } from './scout.js';
-export { isSuccess } from './scout.js';
+import type { OpponentReport, UsageSummary } from './opponent.js';
+export { isSuccess } from './opponent.js';
 import { coachKey, defenseTaste, offenseTaste, tasteScore } from './taste.js';
 
 /** The plays a coordinator will call this week; only these can be called in the game. */
@@ -37,7 +37,7 @@ function pick(ranked: string[], reqs: Req[], size: number, keep: string[]): stri
 
 const centered = (rate: number) => (rate - 0.5) * 1.5;
 /** How much this week's opponent invites a play (positive) or argues against it. */
-function matchup(play: OffensePlay | DefenseCall, s: OpponentScout): number {
+function matchup(play: OffensePlay | DefenseCall, s: OpponentReport): number {
   if ('formationId' in play) {
     const d = s.defense, rate: Record<string, number> = { man: d.manRate, zone: 1 - d.manRate, blitz: d.blitzRate * 2, press: d.manRate, c2: (1 - d.manRate) * 0.6, c3: (1 - d.manRate) * 0.6,
       c4: (1 - d.manRate) * 0.6, lightBox: d.lightBoxRate, heavyBox: 1 - d.lightBoxRate };
@@ -58,13 +58,13 @@ export function rosterTerm(play: OffensePlay | DefenseCall, fit: RosterFit): num
 const results = (u: UsageSummary[string] | undefined) => (u && u.calls > 0 ? (u.successes / u.calls - 0.45) * Math.min(1, u.calls / 6) * 2 : 0);
 
 /** What the staff believes about the opponent: the true tendencies plus noise that better staffs cut down. */
-function perceive(s: OpponentScout, coach: Coach, rng: Rng): OpponentScout {
+function perceive(s: OpponentReport, coach: Coach, rng: Rng): OpponentReport {
   const sd = 0.25 * (1 - (coach.ratings.adjustments + coach.ratings.playcalling) / 200), j = (v: number) => Math.max(0, Math.min(1, v + rng.normal(0, sd)));
   return { offense: { ...s.offense, passRate: j(s.offense.passRate), deepRate: j(s.offense.deepRate), screenRate: j(s.offense.screenRate) },
     defense: { blitzRate: j(s.defense.blitzRate), manRate: j(s.defense.manRate), lightBoxRate: j(s.defense.lightBoxRate) } };
 }
 const pct = (v: number) => `${Math.round(v * 100)}%`;
-function notesFor(side: 'offense' | 'defense', s: OpponentScout | null): string[] {
+function notesFor(side: 'offense' | 'defense', s: OpponentReport | null): string[] {
   if (!s) return [];
   const n: { w: number; t: string }[] = [];
   if (side === 'offense') {
@@ -82,7 +82,7 @@ function notesFor(side: 'offense' | 'defense', s: OpponentScout | null): string[
 }
 
 /** Build this week's plan from the book: carry part of last week forward (stubborn coaches more), then score the rest by taste, roster, matchup and results. */
-export function buildGamePlan(i: { book: Playbook; coach: Coach; team: Team; opponent: OpponentScout | null; opponentId: string | null; previous: GamePlan | null; usage: UsageSummary; week: number; lib: Library }): GamePlan {
+export function buildGamePlan(i: { book: Playbook; coach: Coach; team: Team; opponent: OpponentReport | null; opponentId: string | null; previous: GamePlan | null; usage: UsageSummary; week: number; lib: Library }): GamePlan {
   const { book, coach, lib } = i, side = book.side, rng = createRng(0).fork(`plan:${coachKey(coach)}:${i.week}:${i.opponentId}`);
   const [lo, hi] = PLAN_SIZE[side], size = rng.int(lo, hi);
   const inBook = new Set(book.playIds);

@@ -15,7 +15,7 @@ test('every generated team has a home site and fan support', () => {
 test('existing leagues keep their people', () => {
   const L = generateLeague(7, 16);
   const s = JSON.stringify({ t: L.teams.map(t => ({ id: t.id, city: t.city, nickname: t.nickname, players: t.players, depth: t.depth, coachIds: t.coachIds })), c: L.coaches });
-  expect(createHash('sha256').update(s).digest('hex')).toBe('70dc7eee045fbede2151c8853ab1a938ca87df943337c84c3803031abc242846');
+  expect(createHash('sha256').update(s).digest('hex')).toBe('5cb793782e3573f11aa2b3b3ba92a6ba195147cfb783a81a3c819401a42c117c');
 });
 
 test('Bergen is like Seattle', () => {

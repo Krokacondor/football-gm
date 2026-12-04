@@ -157,9 +157,9 @@ export function meanJaccard(books: { playIds: string[] }[]): number {
 }
 
 import type { Coach } from '@fgm/people';
-import type { OpponentScout } from './books/scout.js';
-/** Test helper: a neutral opponent scout with overrides on either side's rates. */
-export function scout(o: Partial<OpponentScout['offense'] & OpponentScout['defense']> = {}): OpponentScout {
+import type { OpponentReport } from './books/opponent.js';
+/** Test helper: a neutral opponent report with overrides on either side's rates. */
+export function report(o: Partial<OpponentReport['offense'] & OpponentReport['defense']> = {}): OpponentReport {
   return { offense: { passRate: o.passRate ?? 0.58, deepRate: o.deepRate ?? 0.15, screenRate: o.screenRate ?? 0.08, personnel: o.personnel ?? { '11': 0.6, '12': 0.25, '21': 0.15 } },
     defense: { blitzRate: o.blitzRate ?? 0.25, manRate: o.manRate ?? 0.45, lightBoxRate: o.lightBoxRate ?? 0.5 } };
 }

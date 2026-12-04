@@ -3,7 +3,7 @@ import type { League, Team } from '@fgm/people';
 import { callDefensePlan, callOffensePlan } from './books/call.js';
 import { buildGamePlan, type GamePlan } from './books/gameplan.js';
 import { generatePlaybook } from './books/playbook.js';
-import { scoutFromCoach } from './books/scout.js';
+import { reportFromCoach } from './books/opponent.js';
 import { ENGINE_VERSION } from './constants.js';
 import { gapSeconds } from './game/pace.js';
 import { LIBRARY } from './playbook/library/index.js';
@@ -20,7 +20,7 @@ export interface ScrimmageOptions {
 
 /** Week-1 game plans for a team against an opponent, from freshly generated books. */
 export function weekOnePlans(league: League, team: Team, opp: Team, lib: Library): { offense: GamePlan; defense: GamePlan } {
-  const coach = (t: Team, r: 'OC' | 'DC') => league.coaches.find(c => c.id === t.coachIds[r])!, sc = scoutFromCoach(coach(opp, 'OC'), coach(opp, 'DC'));
+  const coach = (t: Team, r: 'OC' | 'DC') => league.coaches.find(c => c.id === t.coachIds[r])!, sc = reportFromCoach(coach(opp, 'OC'), coach(opp, 'DC'));
   const mk = (side: 'offense' | 'defense') => { const c = coach(team, side === 'offense' ? 'OC' : 'DC');
     return buildGamePlan({ book: generatePlaybook(c, side, lib), coach: c, team, opponent: sc, opponentId: opp.id, previous: null, usage: {}, week: 1, lib }); };
   return { offense: mk('offense'), defense: mk('defense') };

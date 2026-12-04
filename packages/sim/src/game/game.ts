@@ -3,7 +3,7 @@ import { overall, type Coach, type HomeSite, type League, type SituationTag, typ
 import { makeActor, offenseLineup, type Actor } from '../actors.js';
 import { callDefensePlan, callOffensePlan } from '../books/call.js';
 import type { GamePlan } from '../books/gameplan.js';
-import { isSuccess, scoutFromCoach, type OpponentScout, type UsageSummary } from '../books/scout.js';
+import { isSuccess, reportFromCoach, type OpponentReport, type UsageSummary } from '../books/opponent.js';
 import { ENGINE_VERSION } from '../constants.js';
 import { LIBRARY } from '../playbook/library/index.js';
 import { situationOf } from '../playbook/situations.js';
@@ -42,8 +42,8 @@ export interface GameOptions {
   weather?: Weather;
   /** A preseason game (August weather; fewer injuries). */
   preseason?: boolean;
-  /** What each side's defense knows of the other offense (its scouting report); defaults to the opposing coaches' known tastes. */
-  scouts?: Partial<Record<Side, OpponentScout | null>>;
+  /** What each side's defense knows of the other offense (its game-planning report); defaults to the opposing coaches' known tastes. */
+  reports?: Partial<Record<Side, OpponentReport | null>>;
   /** Players who can't play this game (injured before it). */
   unavailable?: string[];
 }
@@ -104,10 +104,10 @@ export function simulateGame(o: GameOptions): GameRecord {
   const box: GameRecord['box'] = { home: emptyBox(), away: emptyBox(), passing: {}, rushing: {}, receiving: {}, snaps: {} };
   const plays: GamePlayRecord[] = [], decisions: (GameRecord['decisions'][number] & { at: number })[] = [];
   const lastTempo: Partial<Record<Side, Tempo>> = {};
-  // What each defense has seen of the other offense this game (calls by formation), and its scouting report going in.
+  // What each defense has seen of the other offense this game (calls by formation), and its game-planning report going in.
   const tendency: Record<Side, Tendency> = { home: {}, away: {} };
-  const scouts: Record<Side, OpponentScout | null> = { home: o.scouts?.home !== undefined ? o.scouts.home : scoutFromCoach(coach('away', 'OC'), coach('away', 'DC')),
-    away: o.scouts?.away !== undefined ? o.scouts.away : scoutFromCoach(coach('home', 'OC'), coach('home', 'DC')) };
+  const reports: Record<Side, OpponentReport | null> = { home: o.reports?.home !== undefined ? o.reports.home : reportFromCoach(coach('away', 'OC'), coach('away', 'DC')),
+    away: o.reports?.away !== undefined ? o.reports.away : reportFromCoach(coach('home', 'OC'), coach('home', 'DC')) };
   let s = newGame({ playoff: o.playoff, openingKick: rng.chance(0.5) ? 'home' : 'away' });
   let drive = 0, losY = 0, lastPossession: Side | null = null;
   // Which way home attacks, reversed after the 1st and 3rd periods (spec §9, NFL 4-2-3). The team kicking off chooses the goal: with
@@ -456,7 +456,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     }
     const rotation = rotationFor(call, presnap.motion, look.strengthMoved);
     if (rotation) call = { ...call, rotate: rotation };
-    const alertKind = alertFor(presnapRng, caller, defCoach, input.play.formationId, tendency[def], scouts[def], sit);
+    const alertKind = alertFor(presnapRng, caller, defCoach, input.play.formationId, tendency[def], reports[def], sit);
     if (call !== dc) {
       input = { ...input, call };
       presnap = { ...preSnap(input, { motion: presnap.motion, disguise, dc: defCoach, seed: psSeed }), audible: presnap.audible };

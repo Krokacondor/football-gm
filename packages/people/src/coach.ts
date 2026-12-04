@@ -8,7 +8,7 @@ export type DevPosition = typeof DEV_POSITIONS[number];
 const OFFENSE_DEV: readonly DevPosition[] = ['QB', 'RB', 'WR', 'TE', 'OL'];
 const DEFENSE_DEV: readonly DevPosition[] = ['DL', 'LB', 'CB', 'S'];
 
-export interface CoachRatings { playcalling: number; adjustments: number; gameManagement: number; discipline: number; morale: number; scouting: number }
+export interface CoachRatings { playcalling: number; adjustments: number; gameManagement: number; discipline: number; morale: number; gamePlanning: number }
 export interface CoachPreferences {
   /** Share of passes in neutral situations, 0..1. */
   passRate: number; aggression: number; tempo: number; deepShots: number; playAction: number; motion: number; blitz: number;
@@ -24,7 +24,7 @@ export interface Coach {
   defensiveFront: '4-3' | '3-4';
 }
 
-const RATING_AREAS = ['playcalling', 'adjustments', 'gameManagement', 'discipline', 'morale', 'scouting'] as const;
+const RATING_AREAS = ['playcalling', 'adjustments', 'gameManagement', 'discipline', 'morale', 'gamePlanning'] as const;
 export const COACH_AREAS: readonly string[] = [...RATING_AREAS, ...DEV_POSITIONS, 'offense', 'defense'];
 const STRONG = 80;
 
@@ -70,7 +70,7 @@ export function generateCoach(rng: Rng, id: string, role: CoachRole | null): Coa
   const passBase = role === 'DC' || role === 'ST' ? 0.42 : 0.45;
   const coach: Coach = {
     id, firstName, lastName, gender, age: role === 'HC' ? rng.int(40, 68) : rng.int(32, 66), role, teamId: null,
-    ratings: { playcalling: n(), adjustments: n(), gameManagement: n(), discipline: n(), morale: n(), scouting: n() },
+    ratings: { playcalling: n(), adjustments: n(), gameManagement: n(), discipline: n(), morale: n(), gamePlanning: n() },
     development,
     preferences: {
       passRate: Math.round((passBase + rng.next() * 0.2) * 1000) / 1000, aggression: n(50, 15), tempo: n(50, 15), deepShots: n(50, 15),

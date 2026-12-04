@@ -8,14 +8,14 @@ import { situationOf } from '../playbook/situations.js';
 import { callDefensePlan, callOffensePlan } from './call.js';
 import { buildGamePlan, type GamePlan } from './gameplan.js';
 import { generatePlaybook } from './playbook.js';
-import { scoutFromCoach } from './scout.js';
+import { reportFromCoach } from './opponent.js';
 
 vi.setConfig({ testTimeout: 60000 });
 const L = generateLeague(7, 16), OCs = L.teams.map(t => L.coaches.find(c => c.id === t.coachIds.OC)!), DCs = L.teams.map(t => L.coaches.find(c => c.id === t.coachIds.DC)!);
 const plans: { offense: GamePlan; defense: GamePlan }[] = [];
 beforeAll(() => {
   for (const [i, t] of L.teams.entries()) {
-    const j = (i + 1) % L.teams.length, sc = scoutFromCoach(OCs[j], DCs[j]);
+    const j = (i + 1) % L.teams.length, sc = reportFromCoach(OCs[j], DCs[j]);
     const mk = (side: 'offense' | 'defense') => { const coach = side === 'offense' ? OCs[i] : DCs[i];
       return buildGamePlan({ book: generatePlaybook(coach, side, LIBRARY), coach, team: t, opponent: sc, opponentId: L.teams[j].id, previous: null, usage: {}, week: 1, lib: LIBRARY }); };
     plans.push({ offense: mk('offense'), defense: mk('defense') });

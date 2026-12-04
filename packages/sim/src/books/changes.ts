@@ -4,7 +4,7 @@ import type { DefenseCall, Library, OffensePlay } from '../playbook/schema.js';
 import { rosterFit, type RosterFit } from './fit.js';
 import { rosterTerm } from './gameplan.js';
 import { BOOK_CAP, eligible, validatePlaybook, type Playbook } from './playbook.js';
-import type { UsageSummary } from './scout.js';
+import type { UsageSummary } from './opponent.js';
 import { coachKey, defenseTaste, offenseTaste, tasteScore } from './taste.js';
 
 /** A logged playbook change, with one plain sentence per added or dropped play. */

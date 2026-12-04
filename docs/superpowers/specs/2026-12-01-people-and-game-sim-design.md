@@ -133,7 +133,7 @@ Four staff per team: head coach, offensive coordinator, defensive coordinator, s
 Every coach has:
 
 - **Game ratings:** playcalling, in-game adjustments, game management, discipline.
-- **People ratings:** morale, scouting.
+- **People ratings:** morale, game planning (studying opponents; "scouting" is reserved for the draft scout).
 - **Development ratings:** QB, RB, WR, TE, OL, DL, LB, CB, S, specialists; plus offense and defense. Position matters more than side [Owner]; weighted 70/30 [Call]. Stored only in project 1.
 - **Preferences:** run/pass, aggression, tempo, deep passing, motion and play-action use, blitz, man/zone, risk near midfield.
 - **Personality:** flexibility, confidence, temperament, loyalty, ambition.
