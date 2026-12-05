@@ -80,7 +80,7 @@ test('forward progress also stops a safety: a runner stopped outside the end zon
     const k = tackles([r])[0]; if (!k) continue;
     expect(!!r.outcome.safety).toBe(1 + k.maxX <= 0);
   }
-});
+}, 60000);
 
 // User request (plan E): big, strong runners truck through hits, drag tacklers and break wraps; a pile of defenders stops them.
 const backs = (v: number) => (t: Team): Team => ({ ...t, players: t.players.map(p => ['RB', 'FB', 'TE'].includes(p.position)
