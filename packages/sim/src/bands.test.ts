@@ -48,7 +48,7 @@ test('touchdowns of 40+ yards are under 4% of plays; plays rarely hit the 12 s c
 const olBy = (d: number) => (t: Team): Team => ({ ...t, players: t.players.map(p => ['OT', 'OG', 'C'].includes(p.position)
   ? { ...p, ratings: Object.fromEntries(Object.entries(p.ratings).map(([k, v]) => [k, Math.max(1, Math.min(99, v + d))])) as typeof p.ratings } : p) });
 test('ratings matter: a +12 offensive line loses fewer blocks and allows less pressure on a five-step drop than a −12 line', async () => {
-  const run = async (d: number) => sims(300, s => runOn(LIBRARY, 'sb-twins/dagger-2', '43-over/c3', s, { tweak: olBy(d) }));
+  const run = async (d: number) => sims(300, s => runOn(LIBRARY, 'gun-empty-00/verts', '43-over/c3', s, { tweak: olBy(d) }));
   const lost = (rs: PlayResult[]) => rs.flatMap(r => r.checks.filter(c => c.kind === 'passBlock' && !c.ok)).length / rs.length;
   const pressure = (rs: PlayResult[]) => rs.filter(r => r.outcome.stats.sack || r.outcome.end === 'throwaway' || r.events.some(e => e.kind === 'scramble')).length / rs.length;
   const good = await run(12), bad = await run(-12);

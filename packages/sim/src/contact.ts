@@ -8,7 +8,7 @@ import { slow } from './brains/common.js';
 import { foulCheck } from './game/penalties.js';
 
 /** Base chance a square tackle lands between equal players (plan E: NFL charting misses about one tackle in eight); sacks keep the base plan E's protection pass calibrated against. */
-export const TACKLE_BASE = 1.03, SACK_TACKLE_BASE = 0.85;
+export const TACKLE_BASE = 1.23, SACK_TACKLE_BASE = 0.72;
 /** Chance lost per yard a lunging tackler is beyond arm's length (1.05 yd). */
 export const LUNGE_PENALTY = 0.15, SACK_LUNGE_PENALTY = 0.6;
 export function tackleChance(tackler: Actor, carrier: Actor, helpers: number, closing: number, engaged: boolean, hits: number, sack: boolean, ctx: RatingCtx): number {
@@ -52,7 +52,12 @@ export function breakChance(carrier: Actor, tackler: Actor, helpers: number, ctx
 /** Running through a hit (a missed tackle on a hard closing hit) costs the carrier this share of his speed; the tackler bounces off. */
 export const TRUCK_KEEP = 0.8;
 /** Each defender who joins the pile: less leg drive (yd/s²), and the carrier goes down within this many seconds. */
-export const GANG_DRIVE = 2, GANG_DOWN = 0.5;
+export const GANG_DRIVE = 4, GANG_DOWN = 0.5;
+/**
+ * Each teammate who drives into a wrapped runner from behind (user request; legal since 2005, NFL 12-1-5): more leg drive (yd/s²),
+ * and the pile stays up a little longer, up to PUSH_MAX_DOWN seconds from the wrap. The defense's own helpers push back (GANG_DRIVE).
+ */
+export const PUSH_DRIVE = 0.8, PUSH_DOWN = 0.15, PUSH_MAX_DOWN = 1.5, PUSH_RANGE = 1.2;
 export const fumbleChance = (carrier: Actor, ctx: RatingCtx) => 0.012 * (1 + (60 - effective(carrier, 'ballSecurity', ctx)) / 40);
 
 const ballCarrier = (w: World): Actor | null => w.carrier ?? (w.ball.mode === 'held' && w.ball.holder?.slot === 'QB' && w.ball.holder.side === 'O' ? w.ball.holder : null);
@@ -66,12 +71,20 @@ function pile(w: World, c: Actor): void {
     c.mem.wrapDrive = (c.mem.wrapDrive as number) - GANG_DRIVE * (near - (c.mem.pile as number ?? 0));
     c.mem.wrapDown = Math.min(c.mem.wrapDown as number, since + GANG_DOWN); c.mem.pile = near;
   }
+  const dir = c.side === 'O' ? 1 : -1;
+  const push = w.actors.filter(o => o.side === c.side && o !== c && Math.hypot(o.x - c.x, o.y - c.y) < PUSH_RANGE && (o.x - c.x) * dir < -0.3 && o.vx * dir > 0.5 && !blockOn(w, o)).length;
+  if (push > (c.mem.push as number ?? 0)) {
+    const more = push - (c.mem.push as number ?? 0);
+    c.mem.wrapDrive = (c.mem.wrapDrive as number) + PUSH_DRIVE * more;
+    c.mem.wrapDown = Math.max(c.mem.wrapDown as number, Math.min(PUSH_MAX_DOWN, (c.mem.wrapDown as number) + PUSH_DOWN * more)); c.mem.push = push;
+    w.log.add({ kind: 'pilePush', actors: [c.id], inputs: { pushers: push }, ok: true, outcome: `${push} teammate${push > 1 ? 's' : ''} push the pile` });
+  }
   if (!tackler || c.mem.breakTried || since < BREAK_AT) return;
   c.mem.breakTried = true;
   const ctx: RatingCtx = { tags: [...w.tags, 'afterContact'] }, p = breakChance(c, tackler, near, ctx), ok = w.rng.chance(p);
   w.log.add({ kind: 'breakTackle', actors: [c.id, tackler.id], inputs: { helpers: near }, chance: p, ok, outcome: ok ? `${c.slot} breaks the tackle` : 'held up' });
   if (!ok) return;
-  for (const k of ['wrap', 'fp', 'tackler', 'wrapDecay', 'wrapDrive', 'wrapDown', 'pile', 'breakTried']) c.mem[k] = undefined;
+  for (const k of ['wrap', 'fp', 'tackler', 'wrapDecay', 'wrapDrive', 'wrapDown', 'pile', 'push', 'breakTried']) c.mem[k] = undefined;
   tackler.mem.wrapping = undefined; tackler.mem.cool = w.t + 1.2;
 }
 
@@ -158,7 +171,8 @@ export function whistleSystem(w: World): void {
   const g = w.shared.goalX as number | undefined, goalX = g ?? Infinity, ownGoal = g === undefined ? -Infinity : g - 100;
   if (c) {
     // Forward progress (NFL 3-12-1): the furthest point of his advance once he is wrapped, whatever happens to him after.
-    if (c.mem.fp !== undefined) c.mem.fp = c.side === 'O' ? Math.max(c.mem.fp as number, c.x) : Math.min(c.mem.fp as number, c.x);
+    // A sliding QB is down where the slide began (NFL 7-2-1(d)(2)): his forward progress stops there.
+    if (c.mem.fp !== undefined && !c.mem.slid) c.mem.fp = c.side === 'O' ? Math.max(c.mem.fp as number, c.x) : Math.min(c.mem.fp as number, c.x);
     const turnover = (w.shared.turnoverKind as 'interception' | 'fumble' | undefined) ?? 'fumble';
     if (c.mem.wrap !== undefined && w.t - (c.mem.wrap as number) > ((c.mem.wrapDown as number | undefined) ?? 0.42)) { lateWhistle(w, c, UR_TACKLE); downAt(w, c); endPlay(w, c.side === 'D' ? turnover : c.mem.sacked ? 'sack' : 'tackle'); return; }
     if (Math.abs(c.y) > HALF_WIDTH) { lateWhistle(w, c, UR_SIDELINE); endPlay(w, c.side === 'D' ? turnover : 'outOfBounds'); return; }

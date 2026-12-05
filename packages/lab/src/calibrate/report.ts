@@ -98,7 +98,8 @@ export function formatReport(r: CalResult, meta: ReportMeta): string {
     ...Object.entries(cond).map(([k, v]) => `| ${k} | ${v.games} | ${f(v.points)} | ${f(v.ypa, 2)} | ${f(v.fgPct)} |`), '',
     `## Penalties per team (accepted, sim) vs NFL 2025 (all flags); sim accepts ${f(s.diagnostics.acceptanceShare as number)}% of flags`, '| Foul | Sim accepted | Sim flagged | NFL |', '|---|---|---|---|',
     ...foulNames.map(k => `| ${k} | ${f((s.diagnostics.penaltiesByFoul as Record<string, number>)[k] ?? 0, 2)} | ${f((s.diagnostics.flagsByFoul as Record<string, number>)[k] ?? 0, 2)} | ${NFL_FOULS_PER_TEAM[k]?.toFixed(2) ?? '–'} |`), '',
-    '## Diagnostics', ...diag, `- 4th-down tries by distance per team: ${nested('fourthByDistance')}`, `- FG % by distance: ${nested('fgByBand')}`, '',
+    '## Diagnostics', ...diag, `- 4th-down tries by distance per team: ${nested('fourthByDistance')}`, `- FG % by distance: ${nested('fgByBand')}`,
+    `- 3rd/4th-down conversion % by distance: ${nested('conversionByDistance')}`, `- 4th-down choices per team (distance|zone|choice): ${nested('fourthChoices')}`, `- Tempo share %: ${nested('tempoShare')}`, '',
     '## Speed (simulation seconds per game, single thread inside a worker)', `p50 ${f(r.timing.p50, 2)} · p95 ${f(r.timing.p95, 2)} · max ${f(r.timing.max, 2)} over ${r.timing.games} games`,
     ...(meta.extra ? ['', meta.extra] : []), '',
   ].join('\n');

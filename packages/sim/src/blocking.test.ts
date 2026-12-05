@@ -120,3 +120,13 @@ test('outside zone and toss: the play-side tackle reaches a wide edge up to 3.2 
       expect(a.some(b => b.target === d.slot), `${concept} ${is34 ? '3-4' : '4-3'} aim ${aim}: ${d.slot}`).toBe(true);
   }
 });
+
+// Plan E task 8: lead draws left a down lineman unblocked by design (the run scheme's cut-off), and he reached the QB before the
+// handoff — 12% of all sacks in a 40-game probe. On a draw the line pass-sets on every down lineman, inviting them upfield.
+test('on a draw every down lineman has a blocker', () => {
+  for (const is34 of [false, true]) for (const aim of [1, -1]) {
+    const s = setup('iz-gun', 'c3-sky', is34), a = runBlockRules('draw', aim, s.off, s.def), ball = s.off.find(o => o.slot === 'C')!.y;
+    const dl = s.def.filter(d => d.x < 2.5 && Math.abs(d.y - ball) < 9);
+    for (const d of dl.slice(0, 5)) expect(a.some(b => b.target === d.slot && OL.includes(b.blocker)), `${is34 ? '34' : '43'} aim ${aim}: ${d.slot}`).toBe(true);
+  }
+});

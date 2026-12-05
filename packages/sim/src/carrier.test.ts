@@ -5,6 +5,7 @@ import { chase } from './brains/common.js';
 import { attemptTackles, fumbleChance, tackleChance, whistleSystem } from './contact.js';
 import { miniWorld, runFor, stepWorld } from './engine.js';
 import { setupPlay } from './setup.js';
+import { LIBRARY } from './playbook/library/index.js';
 import { actorWith, alignedWorld, carrierSlot, handoffT, median, meshY, olMeanX, qbY, range, RUNS, runOn, share } from './testkit.js';
 
 // Many-play tests: generous timeout so a loaded parallel run does not fail them.
@@ -85,4 +86,49 @@ test('every new run scheme hands off and ends with a whistle, and credits the ca
     expect(r.outcome.end, id).not.toBe('timeout'); expect(handoffT(r), id).toBeLessThan(2.5);
     expect(r.outcome.stats.rushAtt, id).toBe(r.actors.find(a => a.slot === carrierSlot(r))!.playerId);
   }
+});
+
+// User request: a back wrapped up in the box gets shoved forward by teammates piling in behind him (legal since 2005, NFL 12-1-5),
+// as the defense's own pile drives him back.
+test('teammates pushing the pile drive a wrapped runner further than he goes alone', () => {
+  const gain = (helpers: number) => {
+    let sum = 0;
+    for (let s = 1; s <= 20; s++) {
+      const rb = actorWith({ power: 70 }, [], { slot: 'RB', pos: 'RB', x: 0, y: 0 }), d = actorWith({ hitPower: 70 }, [], { side: 'D', slot: 'MLB', pos: 'LB', x: 0.6, y: 0 });
+      const mates = [actorWith({}, [], { slot: 'LG', pos: 'OG', x: -0.8, y: 0.4 }), actorWith({}, [], { slot: 'RG', pos: 'OG', x: -0.8, y: -0.4 })].slice(0, helpers);
+      rb.vx = 2; const w = miniWorld({ actors: [rb, d, ...mates], seed: s, brains: Object.fromEntries(mates.map(m => [m.id, (a: typeof m) => { a.vx = rb.vx; a.x = rb.x - 0.8; }])) });
+      w.carrier = rb; w.carrierBrain = carrier; rb.mem.since = 0; w.systems.push(attemptTackles, whistleSystem);
+      rb.mem.wrap = 0; rb.mem.fp = 0; rb.mem.tackler = d.id; rb.mem.wrapDecay = 4; rb.mem.wrapDrive = 1; rb.mem.wrapDown = 0.7; rb.mem.breakTried = true; d.mem.wrapping = rb.id;
+      runFor(w, 3);
+      sum += rb.mem.fp as number;
+    }
+    return sum / 20;
+  };
+  expect(gain(2)).toBeGreaterThan(gain(0) + 0.4);
+});
+
+// User request, the other half: defenders piling in from the front drive the runner back (he keeps his forward progress, NFL 3-12-1).
+test('defenders piling in drive a wrapped runner back', () => {
+  let back = 0;
+  for (let s = 1; s <= 20; s++) {
+    const rb = actorWith({ power: 60 }, [], { slot: 'RB', pos: 'RB', x: 0, y: 0 }), d = actorWith({ hitPower: 70 }, [], { side: 'D', slot: 'MLB', pos: 'LB', x: 0.6, y: 0 });
+    const help = [actorWith({}, [], { side: 'D', slot: 'DT1', pos: 'IDL', x: 0.8, y: 0.5 }), actorWith({}, [], { side: 'D', slot: 'DT2', pos: 'IDL', x: 0.8, y: -0.5 })];
+    rb.vx = 1; const w = miniWorld({ actors: [rb, d, ...help], seed: s, brains: Object.fromEntries(help.map(h => [h.id, (a: typeof h) => { a.vx = -2; a.x = rb.x + 0.7; }])) });
+    w.carrier = rb; w.carrierBrain = carrier; rb.mem.since = 0; w.systems.push(attemptTackles, whistleSystem);
+    rb.mem.wrap = 0; rb.mem.fp = 0; rb.mem.tackler = d.id; rb.mem.wrapDecay = 4; rb.mem.wrapDrive = 1; rb.mem.wrapDown = 1.2; rb.mem.breakTried = true; d.mem.wrapping = rb.id;
+    let maxX = rb.x; while (!w.dead && w.t < 3) { stepWorld(w); maxX = Math.max(maxX, rb.x); }
+    back += maxX - rb.x;
+  }
+  expect(back / 20).toBeGreaterThan(0.4);
+});
+
+// Plan E task 8: under-center draws — the QB dropped one yard and the tailback ran at the hole, so they met only ~1.5 s after the snap
+// (13% of draws ended in a sack before the handoff; 1.4 yd a carry otherwise). The QB now drops to meet the back.
+test('an under-center draw is handed off within 1.2 s of the snap', () => {
+  let n = 0, ok = 0;
+  for (const p of ['i-pro/lead-draw', 'i-off-strong/lead-draw', 'i-off-weak/lead-draw']) for (let s = 1; s <= 60; s++) {
+    const r = runOn(LIBRARY, p, '43-over/c3', s), snap = r.events.find(e => e.kind === 'snap'), h = r.events.find(e => e.kind === 'handoff');
+    n++; if (snap && h && h.t - snap.t <= 1.2) ok++;
+  }
+  expect(ok / n).toBeGreaterThan(0.9);
 });

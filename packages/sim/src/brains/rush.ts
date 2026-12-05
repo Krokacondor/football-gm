@@ -13,10 +13,14 @@ export function drivenByBlock(self: Actor, w: World): boolean {
   return true;
 }
 
+/** How fast a rusher still engaged in a block can go after a scrambling QB or a runner (share of his speed). */
+export const ENGAGED_CHASE = 0.35;
 export const passRush: Brain = (self, w) => {
   const qb = qbOf(w);
   if (w.t < (self.mem.getOff as number ?? 0.12)) return;
-  if (w.carrier && (w.carrier !== qb || w.scramble)) { chase(self, w, w.carrier, 0.95); return; }
+  // Still engaged when the QB takes off, he fights the block at a fraction of his speed (plan E task 8: rushers dragged their blockers along at
+  // full speed and ran scrambling QBs down in the pocket).
+  if (w.carrier && (w.carrier !== qb || w.scramble)) { chase(self, w, w.carrier, blockOn(w, self) ? ENGAGED_CHASE : 0.95); return; }
   if (w.ball.mode === 'air') { go(self, w, self.x + self.vx * 0.3, self.y + self.vy * 0.3, { k: 0.5 }); return; }
   // An unblocked end who bit on a boot's run fake squeezes down the line first.
   if (w.t < (self.mem.biteUntil as number ?? 0)) { go(self, w, 0.5, w.losY + ((w.shared.fakeAim as number) ?? 0) * 0.3, { k: 0.9, arrive: false }); return; }

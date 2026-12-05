@@ -75,7 +75,9 @@ export function offenseLineup(team: Team, personnel: Personnel, fatigue: Readonl
     const role = slotRole(slot), first = PRIMARY[slot] ? [d[PRIMARY[slot]][0]] : [];
     if (role === 'WR') m.set(slot, take([...first, ...wr], 'WR'));
     else if (role === 'TE') m.set(slot, take([...first, ...te], 'TE'));
-    else m.set(slot, role === 'RB' ? take(d.RB, 'RB') : take(d.FB, 'FB'));
+    else if (role === 'RB') m.set(slot, take(d.RB, 'RB'));
+    // No fullback left: a tight end (H-back) or a back takes the spot, never a lineman (user report: a tackle lined up behind the QB).
+    else m.set(slot, take([...d.FB, ...te, ...d.RB, ...team.players.filter(p => p.position === 'TE' || p.position === 'RB').map(p => p.id)], 'FB'));
   }
   return m;
 }

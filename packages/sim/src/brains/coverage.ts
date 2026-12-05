@@ -10,6 +10,8 @@ import { chase, go, qbOf } from './common.js';
 import { drivenByBlock, isDraw } from './rush.js';
 
 /** Assign coverage for the snap and give each defender a reaction time. */
+/** How long coverage stays with its men while a scrambling QB is still behind the line (s). */
+export const SCRAMBLE_HOLD = 1.2;
 export function prepareCoverage(w: World): void {
   w.shared.cover = assignCoverage(w.call!, w.shared.front as Front, w.shared.defAlign as Alignment[], w.shared.offAlign as Alignment[], w.shared.ranks as Record<string, string>, w.losY);
   const alert = w.shared.alert as Alert | undefined;
@@ -63,7 +65,10 @@ export function reactToBall(self: Actor, w: World, manDb: boolean): boolean {
   }
   const c = w.carrier, qb = qbOf(w);
   if (c && (c !== qb || w.scramble)) {
+    // A scrambling QB behind the line can still throw: coverage stays on its men until he crosses, comes close, or runs SCRAMBLE_HOLD s
+    // (plan E task 8: defenders broke on him at once and scrambles gained nothing).
     let seen = (c.mem.since as number ?? 0) + 0.22 + (manDb && w.scramble ? 0.45 : 0);
+    if (w.scramble && c.x < -0.5) seen = Math.max(seen, (c.mem.since as number ?? 0) + SCRAMBLE_HOLD);
     if (w.play?.kind === 'run') seen = Math.max(seen, self.mem.runRead as number ?? 0);
     if (w.t > seen || Math.hypot(c.x - self.x, c.y - self.y) < 4) {
       if (self.slot === 'FS' && c.x < self.x - 9) { go(self, w, Math.max(self.x - 1.2, c.x + 8), c.y * 0.8, { k: 0.7 }); return true; }

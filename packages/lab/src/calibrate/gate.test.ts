@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { beforeAll, describe, expect, test } from 'vitest';
-import { NFL_FOULS_PER_TEAM, type GradeRow } from '@fgm/sim';
+import { NFL_FOULS_PER_TEAM, summarize, type GradeRow } from '@fgm/sim';
 import { formatReport, gradeRun } from './report.js';
 import { gamesToRun, planUnits, runCalibration, weeksPerUnit, type CalResult } from './runner.js';
 import { backupQbCheck } from './sensitivity.js';
@@ -48,4 +48,13 @@ describe.runIf(!!process.env.FGM_CAL)('calibration gate', () => {
     }, 3_600_000);
   });
   describe('penalties', () => { test('accepted penalties per team, and each foul against its NFL rate, in band', () => checkArea('penalties')); });
+  describe('flow', () => {
+    test('plays, drives, third downs, fourth-down tries and points in band', () => checkArea('flow'));
+    // Review Focus (plan E task 8): a team trailing by 1–16 in the last 2:00 of the fourth throws and hurries.
+    test('a team trailing late throws and hurries', () => {
+      const d = summarize(base!.measures).diagnostics as Record<string, number>;
+      console.log(`late trailing: pass ${d.lateTrailPassPct.toFixed(1)}%, hurry ${d.lateTrailHurryPct.toFixed(1)}%`);
+      expect(d.lateTrailPassPct).toBeGreaterThanOrEqual(75); expect(d.lateTrailHurryPct).toBeGreaterThanOrEqual(70);
+    });
+  });
 });

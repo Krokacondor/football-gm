@@ -54,6 +54,14 @@ test('field goals are banded by distance', () => {
   expect(l).toMatchObject({ fga: 1, fgm: 1 });
   expect(l.fgByBand['40-49']).toEqual({ att: 1, made: 1 });
 });
+// Records keep the line of scrimmage on the absolute field (attack gives the direction): a team going −x at absolute 30 is at the opponent 30.
+test('field goal distance and punt net read the line of scrimmage from the offense’s side of the field', () => {
+  const fg = home(game([play({ kind: 'special', phase: 'fieldGoal', losX: 30, attack: -1, ev: ['snap', 'kick'], score: { side: 'home', kind: 'fieldGoal' } })]));
+  expect(fg.fgByBand['40-49']).toEqual({ att: 1, made: 1 });
+  // Home punts from its own 30 attacking −x (absolute 70); away starts at its own 25 attacking +x (absolute 25): net 45.
+  const pn = home(game([play({ kind: 'special', phase: 'punt', losX: 70, attack: -1, ev: ['snap', 'kick'] }), play({ offense: 'away', losX: 25, attack: 1 })]));
+  expect(pn.puntNetSum / pn.puntNets).toBe(45);
+});
 test('targets are credited by position, sacks and interceptions to the defender', () => {
   const m = measureGame(game([play({ ev: ['snap', 'throw', 'interception'], evActor: [0, 1, 4], result: 'interception' }), play({ ev: ['snap', 'sack'], evActor: [0, 3], result: 'sack' })]));
   const l = m.lines.find(x => x.home)!;

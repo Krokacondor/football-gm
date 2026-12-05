@@ -7,8 +7,11 @@ export function slowK(a: Actor, w: World): number { return (a.mem.slowUntil as n
 export function slow(a: Actor, w: World, seconds: number, k: number): void { a.mem.slowUntil = w.t + seconds; a.mem.slowK = k; }
 /** Steer toward (x, y). Targets never lie past the back of the end zone (goal line + 10 yd, less half a yard). */
 export function go(a: Actor, w: World, x: number, y: number, o: SteerOpts = {}): void {
-  const endLine = ((w.shared.goalX as number | undefined) ?? Infinity) + 9.5;
-  steer(a, a.lim, Math.min(x, endLine), y, { ...o, k: (o.k ?? 1) * slowK(a, w) });
+  // The end line stops everyone: a target past it is clamped, and a player whose stopping distance reaches it pulls up there
+  // instead of running through at full speed (user report: a receiver and a corner ran out the back of the end zone).
+  const endLine = ((w.shared.goalX as number | undefined) ?? Infinity) + 9.5, vx = Math.max(0, a.vx);
+  const past = x > endLine || (x >= a.x && a.x + (vx * vx) / (3 * a.lim.amax) > endLine - 1);
+  steer(a, a.lim, past ? endLine : x, y, { ...o, ...(past ? { arrive: true } : {}), k: (o.k ?? 1) * slowK(a, w) });
 }
 export function chase(a: Actor, w: World, target: Actor, k = 1): void {
   const p = interceptPoint(a, { vmax: a.lim.vmax * k, amax: a.lim.amax }, target);

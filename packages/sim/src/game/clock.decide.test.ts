@@ -3,7 +3,7 @@ import { createRng } from '@fgm/core';
 import { generateLeague, type Coach } from '@fgm/people';
 import { makeActor } from '../actors.js';
 import { actorWith } from '../testkit.js';
-import { garbageTime, lastSecondFieldGoal, intentionalSafety, kickoffChoice, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput } from './decide.js';
+import { chasePassShift, garbageTime, lastSecondFieldGoal, intentionalSafety, kickoffChoice, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput } from './decide.js';
 import { newGame } from './state.js';
 
 const L = generateLeague(7, 16), T = L.teams[0];
@@ -47,9 +47,10 @@ test('intentional safety only when a 3+ point lead survives it, punting from ins
   const at = (margin: number, clock: number, spot: number) => { const i = d({ q: 4, clock, margin, spot }); return intentionalSafety({ ...i, s: { ...i.s, down: 4 } }); };
   expect(at(5, 12, 3)).toBe(true); expect(at(2, 12, 3)).toBe(false); expect(at(5, 40, 3)).toBe(false); expect(at(5, 12, 9)).toBe(false);
 });
-test('snap timing: huddle 25–34 s, hurry 8–14 s, milk 37–40 s of the play clock; less after a stop', () => {
+// Plan E task 8: huddle teams snap with a few seconds left on the 40-second clock (was 25–34; the game ran 24 s of clock per play, NFL 29.7).
+test('snap timing: huddle 32–39 s, hurry 8–14 s, milk 38–40 s of the play clock; less after a stop', () => {
   const r = createRng(3), xs = (t: 'huddle' | 'hurry' | 'milk', stop = false) => Array.from({ length: 200 }, () => snapSeconds(t, stop, r));
-  for (const [t, lo, hi] of [['huddle', 25, 34], ['hurry', 8, 14], ['milk', 37, 40]] as const) { const v = xs(t); expect(Math.min(...v)).toBeGreaterThanOrEqual(lo); expect(Math.max(...v)).toBeLessThanOrEqual(hi); }
+  for (const [t, lo, hi] of [['huddle', 32, 39], ['hurry', 8, 14], ['milk', 38, 40]] as const) { const v = xs(t); expect(Math.min(...v)).toBeGreaterThanOrEqual(lo); expect(Math.max(...v)).toBeLessThanOrEqual(hi); }
   expect(Math.max(...xs('milk', true))).toBeLessThanOrEqual(25);
 });
 test('garbage time is a decided fourth quarter only', () => {
@@ -76,4 +77,13 @@ test('no 59-yarder into a 30 mph wind', () => {
   const base = { s, hc: L.coaches[0], rng: createRng(1), side: 'home' as const, kicker };
   expect(lastSecondFieldGoal({ ...base, ctx: { tags: ['wind'], wind: { along: -30, across: 0 } } })).toBe('none');
   expect(lastSecondFieldGoal({ ...base, ctx: { tags: [] } })).toBe('now');
+});
+
+// Plan E task 8 (Review Focus): a team trailing in the last 2:00 of the fourth throws; trailing big late in the fourth, it leans to the pass.
+test('a team trailing late leans hard to the pass; leading, tied or early it does not', () => {
+  expect(chasePassShift(d({ q: 4, clock: 90, margin: -7 }).s, 'home')).toBeGreaterThanOrEqual(30);
+  expect(chasePassShift(d({ q: 4, clock: 300, margin: -14 }).s, 'home')).toBeGreaterThan(0);
+  expect(chasePassShift(d({ q: 4, clock: 90, margin: 7 }).s, 'home')).toBe(0);
+  expect(chasePassShift(d({ q: 4, clock: 90, margin: 0 }).s, 'home')).toBe(0);
+  expect(chasePassShift(d({ q: 1, clock: 90, margin: -7 }).s, 'home')).toBe(0);
 });

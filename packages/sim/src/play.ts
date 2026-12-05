@@ -61,6 +61,17 @@ export interface PlayResult {
 const PRE_SNAP = 1.2, PRE_SNAP_MOTION = 2.2, POST_WHISTLE = 1.4;
 const LINEMEN = new Set(['OT', 'OG', 'C', 'IDL', 'EDGE']);
 
+/** Re-pair pre-snap spots with snap spots so front players (DL, EDGE, LB) keep their order across the field: nobody walks through the formation. */
+export function keepSides<T extends { slot: string; x: number; y: number }>(pre: T[], snap: { slot: string; x: number; y: number }[], roleOf: (slot: string) => string | undefined): T[] {
+  const out = pre.map(a => ({ ...a }));
+  for (const role of ['DL', 'EDGE', 'LB']) {
+    const slots = snap.filter(a => roleOf(a.slot) === role && pre.some(p => p.slot === a.slot));
+    const from = slots.map(a => pre.find(p => p.slot === a.slot)!).sort((a, b) => a.y - b.y), to = [...slots].sort((a, b) => a.y - b.y);
+    to.forEach((a, k) => { const o = out.find(p => p.slot === a.slot)!; o.x = from[k].x; o.y = from[k].y; });
+  }
+  return out;
+}
+
 function situationTags(i: PlayInput): SituationTag[] {
   const t: SituationTag[] = [...(i.tags ?? [])];
   if (i.down === 3) t.push('thirdDown');
@@ -81,7 +92,10 @@ export function buildWorld(i: PlayInput): World {
   const shown = i.presnap?.shown ?? null, dbRole = (slot: string) => DB_ROLES.has(front.slots.find(s => s.slot === slot)?.role ?? '');
   const disguise = (real: Alignment[], look: Alignment[]) => real.map(a => (dbRole(a.slot) ? { slot: a.slot, ...disguisedSpot(look.find(l => l.slot === a.slot)!, a) } : a));
   const start = shown ? disguise(def, alignDefense(front, { ...i.call, shell: shown }, off, ranks, i.losY)) : def;
-  const defPre = shown ? disguise(preRaw, alignDefense(front, { ...i.call, shell: shown }, offPre, receiverRanks(offPre, i.losY), i.losY)) : preRaw;
+  const defPre0 = shown ? disguise(preRaw, alignDefense(front, { ...i.call, shell: shown }, offPre, receiverRanks(offPre, i.losY), i.losY)) : preRaw;
+  // A motion that flips the strength re-sets the front: linemen and linebackers stay on their side and slide (user report: the whole line
+  // swapped places). Within each role the pre-motion spots, left to right, go to the snap spots left to right.
+  const defPre = motion ? keepSides(defPre0, start, slot => front.slots.find(x => x.slot === slot)?.role) : defPre0;
   const oLine = offenseLineup(i.offense, formation.personnel, i.fatigue, i.unavailable), dLine = defenseLineup(i.defense, front, i.fatigue, i.unavailable);
   const tags = situationTags(i);
   const actors = [
@@ -97,6 +111,8 @@ export function buildWorld(i: PlayInput): World {
       presnap: i.presnap, preOff: Object.fromEntries(offPre.map(a => [a.slot, { x: a.x, y: a.y }])), preDef: Object.fromEntries(defPre.map(a => [a.slot, { x: a.x, y: a.y }])) },
   };
   w.log = new CheckLog(() => w.t);
+  // Third and fourth down: the line to gain, for the quarterback's reads (plan E task 8).
+  if (i.down >= 3) w.shared.toGain = i.distance;
   w.shared.snapPos = Object.fromEntries(actors.map(a => [a.id, { x: a.x, y: a.y }]));
   if (motion) w.byId.get(`O:${motion.slot}`)!.mem.motion = true;
   // The quarterback's pre-snap read: a right read speeds his progression and sharpens his eyes; fooled by a disguise, the opposite.
@@ -172,8 +188,11 @@ function outcomeOf(w: World, i: PlayInput): PlayOutcome {
   const spotX = finalEnd === 'touchdown' && !defHolder ? 100 : safety ? Math.min(0, raw) : (finalEnd === 'interception' && raw >= 100) ? 100 : Math.max(1, Math.min(99, raw));
   if (!defHolder && !safety && finalEnd !== 'touchdown' && finalEnd !== 'incomplete' && finalEnd !== 'throwaway') yards = spotX - i.losX;
   if (safety) yards = Math.round(raw) - i.losX;
+  // NFL scoring: a passer who scrambles and is brought down (or steps out) behind the line without throwing is sacked.
+  const scrambleSack = w.scramble && !threw && !defHolder && (finalEnd === 'tackle' || finalEnd === 'outOfBounds') && yards < 0;
+  if (scrambleSack) { stats.sack = true; stats.rushAtt = undefined; }
   const tackler = c?.mem.tackler as string | undefined;
-  return { end: finalEnd, yards, spotX, possessionChange, ballCarrier: c?.playerId, passer: threw ? qb.playerId : undefined, target: target?.playerId,
+  return { end: scrambleSack ? 'sack' : finalEnd, yards, spotX, possessionChange, ballCarrier: c?.playerId, passer: threw ? qb.playerId : undefined, target: target?.playerId,
     tackler: tackler ? w.byId.get(tackler)?.playerId : undefined, stats, scoredBy, safety: safety || undefined, returnSpot, touchback: touchback || undefined };
 }
 

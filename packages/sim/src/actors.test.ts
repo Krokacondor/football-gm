@@ -65,3 +65,16 @@ describe('rotation', () => {
     expect(offenseLineup(t, '11', new Map(), new Set([qb])).get('QB')!.id).not.toBe(qb);
   });
 });
+
+// User report: a tackle lined up beside / behind the quarterback. With no fullback on the depth chart, the FB slot fell back to the
+// best "fullback" on the roster by rating — a center, guard or tackle (blocking and power). NFL teams put a tight end or a back there.
+test('with no fullback on the roster, the fullback is a tight end or a back, never a lineman', () => {
+  const L = generateLeague(11, 32);
+  for (const t0 of L.teams) {
+    const t = { ...t0, depth: { ...t0.depth, offense: { ...t0.depth.offense, FB: [] } }, players: t0.players.filter(p => p.position !== 'FB') };
+    for (const pers of ['21', '22'] as Personnel[]) {
+      const fb = offenseLineup(t, pers, new Map()).get('FB');
+      if (fb) expect(['TE', 'RB'], `${t.id} ${pers}`).toContain(fb.position);
+    }
+  }
+});

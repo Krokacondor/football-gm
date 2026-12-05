@@ -14,7 +14,7 @@ const pairs = CORE_LIBRARY.offense.filter(p => p.kind === 'pass').flatMap(p => C
 
 test('a sacked quarterback never throws after the sack', async () => {
   let sacks = 0;
-  for (let s = 1; s <= 1500; s++) {
+  for (let s = 1; s <= 2500; s++) {
     if (s % 100 === 0) await new Promise<void>(r => setImmediate(r));
     const [p, d] = pairs[s % pairs.length];
     const r = simulatePlay({ offense: L.teams[s % 16], defense: L.teams[(s + 3) % 16], library: CORE_LIBRARY, play: p, call: d, flip: s % 2 === 0, losX: 30, losY: 0, down: 1, distance: 10, fatigue: new Map(), seed: s });

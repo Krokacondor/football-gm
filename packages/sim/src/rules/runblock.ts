@@ -120,7 +120,20 @@ export function runBlockRules(concept: RunConcept, aimY: number, off: Alignment[
       cur.target = edge.slot; cur.dir = [0.75, -s * 0.65]; usedDl.add(edge.slot);
     }
   }
-  if (concept === 'draw' || concept === 'qbDraw') for (const b of out) if (OL.includes(b.blocker)) b.setUntil = 0.6;
+  if (concept === 'draw' || concept === 'qbDraw') {
+    // A draw pass-sets on every down lineman (plan E task 8: one left free by the run scheme reached the QB before the handoff).
+    const onDl = (b: BlockAssignment) => OL.includes(b.blocker) && !!b.target && dl.some(d => d.slot === b.target);
+    for (const d of dl.slice().sort((a, b) => Math.abs(a.y - ball) - Math.abs(b.y - ball)).slice(0, OL.length)) {
+      if (out.some(b => b.target === d.slot && OL.includes(b.blocker))) continue;
+      const twice = (b: BlockAssignment) => onDl(b) && out.filter(o => o.target === b.target && onDl(o)).length > 1;   // the second man of a double
+      const spare = out.filter(b => OL.includes(b.blocker) && (!onDl(b) || twice(b))).sort((a, b) => Math.abs(at(a.blocker).y - d.y) - Math.abs(at(b.blocker).y - d.y))[0];
+      if (!spare) break;
+      if (spare.kind === 'double') { const partner = out.find(b => b !== spare && b.kind === 'double' && b.target === spare.target); if (partner) { partner.kind = 'run'; partner.climbTo = undefined; } }
+      if (spare.target && !dl.some(x => x.slot === spare.target)) usedLb.delete(spare.target);
+      spare.kind = 'run'; spare.target = d.slot; spare.climbTo = undefined; usedDl.add(d.slot);
+    }
+    for (const b of out) if (OL.includes(b.blocker)) b.setUntil = 0.6;
+  }
   // Tight ends: block the nearest unblocked man on their side; receivers stalk the nearest defensive back.
   for (const te of off.filter(a => slotRole(a.slot) === 'TE')) {
     const t = [...dl, ...lbs].filter(d => !usedDl.has(d.slot) && !usedLb.has(d.slot)).sort((a, b) => Math.hypot(a.x - te.x, a.y - te.y) - Math.hypot(b.x - te.x, b.y - te.y))[0];

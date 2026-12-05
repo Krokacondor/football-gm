@@ -40,6 +40,8 @@ test('every situation returns a play from the plan, for every team', () => {
     expect(plans[i].defense.playIds).toContain(callDefensePlan(createRng(i), DCs[i], plans[i].defense, s, r.play.personnel!, LIBRARY).id);
   }
 });
+// Plan E task 8: third and medium passed at the base rate (~55%); NFL ≈ 75–80%.
+test('3rd and 5 is a passing down', () => { expect(passShare(3, 5)).toBeGreaterThanOrEqual(0.7); });
 test('3rd and 10 passes far more than 1st and 10', () => { expect(passShare(3, 10) - passShare(1, 10)).toBeGreaterThanOrEqual(0.2); });
 test('defense matches personnel: light vs 10/00, heavy vs 22/23 in 80%', () => {
   expect(groupShare(['10', '00'], ['nickel', 'dime'])).toBeGreaterThanOrEqual(0.8); expect(groupShare(['22', '23'], ['base', 'goalLine'])).toBeGreaterThanOrEqual(0.8);
@@ -75,4 +77,18 @@ test('running-back screens are the staple screen (plan E: most NFL screens go to
   const flat: OffenseTaste = { pass: 0, deep: 0, quick: 0, playAction: 0, screen: 0, under: 0, heavy: 0, spread: 0, zone: 0, gap: 0, motion: 0, concept: {} };
   const rb = LIBRARY.offense.find(p => p.screen?.kind === 'rb')!, wr = LIBRARY.offense.find(p => p.screen?.kind === 'wr')!;   // a flat taste zeroes every formation term
   expect(tasteScore(rb, flat, LIBRARY)).toBeGreaterThan(tasteScore(wr, flat, LIBRARY) + 0.2);
+});
+
+// Plan E task 8: on 3rd and long coordinators called screens ~37% and draws ~10% (NFL ≈ 10% and ≈ 5%) — many screen variants all fit, picked by count.
+test('third and long is mostly a dropback: screens and draws are the change-up', () => {
+  const r = createRng(31), sit = situationOf({ down: 3, distance: 9, losX: 35 }); let n = 0;
+  for (let k = 0; k < 3000; k++) { const i = k % 16, p = callOffensePlan(r, OCs[i], plans[i].offense, sit, LIBRARY, 0).play; if (p.screen || p.family === 'screen' || p.run?.concept === 'draw' || p.run?.concept === 'qbDraw') n++; }
+  expect(n / 3000).toBeLessThan(0.2);
+});
+
+// Plan E task 8: screens were 21% of early-down passes (NFL ≈ 10–12%): the library carries many screen variants and the pick was by count.
+test('screens are about a tenth of early-down passes', () => {
+  const r = createRng(33), sit = situationOf({ down: 1, distance: 10, losX: 35 }); let pass = 0, scr = 0;
+  for (let k = 0; k < 4000; k++) { const p = callOffensePlan(r, OCs[k % 16], plans[k % 16].offense, sit, LIBRARY, 0).play; if (p.kind === 'pass') { pass++; if (p.screen || p.family === 'screen') scr++; } }
+  expect(scr / pass).toBeGreaterThan(0.06); expect(scr / pass).toBeLessThan(0.15);
 });

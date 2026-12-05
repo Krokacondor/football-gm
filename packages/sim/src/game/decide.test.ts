@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { createRng } from '@fgm/core';
 import { generateLeague, type Coach } from '@fgm/people';
 import { makeActor } from '../actors.js';
-import { fourthDown, garbageTime } from './decide.js';
+import { convertChance, fourthDown, garbageTime } from './decide.js';
 import { newGame, type GameState } from './state.js';
 import { winProbability } from './wp.js';
 
@@ -50,4 +50,11 @@ test('garbage time only when the game is truly decided, and only for the leading
   expect(garbageTime(at(4, 300, 31, 7), 'home')).toBe(false);
   expect(garbageTime(at(4, 300, 32, 7), 'home')).toBe(true);
   expect(garbageTime(at(3, 60, 45, 0), 'home')).toBe(false);
+});
+
+// Plan E task 8: the coach's conversion estimate is the sim's own measured third/fourth-down conversion by distance (544-game gate,
+// commit 9b724a0 + snap window, ledger 'Task 8: fixture'), as fgChance is the kicker's measured make rate.
+const MEASURED_CONVERSION: Record<number, number> = { 1: 0.782, 3: 0.514, 6: 0.336, 10: 0.218 };
+test('convertChance matches measured conversion within 6 points at 1, 3, 6 and 10 yards', () => {
+  for (const [d, m] of Object.entries(MEASURED_CONVERSION)) expect(Math.abs(convertChance(Number(d), 70) - m), `${d} yd`).toBeLessThanOrEqual(0.06);
 });

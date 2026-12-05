@@ -4,8 +4,8 @@ export type RouteName = typeof ROUTE_NAMES[number];
 
 /** Relative waypoints: dx downfield, dy toward the receiver's own sideline ("outside"). Depth defaults per route. */
 const SHAPES: Record<RouteName, (d: number) => [number, number][]> = {
-  go: () => [[3, 0.4], [45, 1]],
-  seam: () => [[3, -0.5], [45, -1.2]],
+  go: () => [[3, 0.4], [60, 1.3]],
+  seam: () => [[3, -0.5], [60, -1.6]],
   slant: (d) => [[d, 0], [d + 4, -4], [d + 9, -8]],
   out: (d) => [[d, 0], [d - 0.5, 12]],
   in: (d) => [[d, 0], [d, -14]],

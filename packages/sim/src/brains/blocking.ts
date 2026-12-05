@@ -36,7 +36,8 @@ const targetOf = (w: World, slot: string | undefined) => (slot ? w.byId.get(`D:$
 
 export const passBlock: Brain = (self, w) => {
   const qb = qbOf(w), b = myBlock(w, self);
-  if ((w.carrier && w.carrier !== qb) || w.scramble) { convoy(self, w); return; }
+  // A scramble: a lineman still on his man stays on him (plan E task 8: every blocker let go at once and the rush ran the QB down).
+  if ((w.carrier && w.carrier !== qb) || (w.scramble && !b)) { convoy(self, w); return; }
   if (w.ball.mode === 'air') { go(self, w, self.x + 1, self.y, { k: 0.3 }); return; }
   if (!b) { go(self, w, qb.x + 1.6, qb.y + (self.y - qb.y) * 0.7, { k: 0.5 }); return; }
   const d = targetOf(w, b.target);

@@ -3,6 +3,7 @@ import type { SituationTag } from '@fgm/people';
 import type { Actor } from './actors.js';
 import { startReturn } from './brains/returns.js';
 import { clamp } from './checks.js';
+import { HALF_WIDTH } from './constants.js';
 import type { World } from './engine.js';
 import { past } from './engine.js';
 import { foulCheck } from './game/penalties.js';
@@ -84,7 +85,8 @@ export function resolveCatch(w: World): void {
 export function startLoose(w: World, from: Actor, kind: 'fumble' | 'bounce' | 'muff' = 'fumble'): void {
   const a = w.rng.next() * Math.PI * 2, d = 3 + w.rng.next() * 3;
   w.carrier = null; w.ball.mode = 'loose'; w.ball.holder = null; w.ball.flight = undefined;
-  w.shared.loose = { x0: from.x, y0: from.y, x1: from.x + Math.cos(a) * d, y1: from.y + Math.sin(a) * d, t0: w.t, fumbler: from.id };
+  // The skid stops at the sideline (an invariant run found a linebacker recovering one 2 yd out of bounds; fumbles out of bounds are deferred).
+  w.shared.loose = { x0: from.x, y0: from.y, x1: from.x + Math.cos(a) * d, y1: clamp(from.y + Math.sin(a) * d, -(HALF_WIDTH - 0.5), HALF_WIDTH - 0.5), t0: w.t, fumbler: from.id };
   // Whoever was wrapping the carrier goes to the ground with him for a moment.
   for (const p of w.actors) { if (p.mem.wrapping === from.id) p.mem.grounded = w.t + 0.8; p.mem.wrapping = undefined; }
   w.events.push({ t: w.t, kind, actor: from.id === 'ball' ? undefined : from.id });

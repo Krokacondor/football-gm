@@ -8,17 +8,21 @@ import { RULES } from './rules.js';
 import { other, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
 
-const CONVERT: [number, number][] = [[1, 0.68], [2, 0.6], [3, 0.54], [5, 0.45], [10, 0.27]];
+// Plan E task 8: refit to the sim's measured 3rd/4th-down conversion by distance (544-game gate; decide.test.ts fixture).
+const CONVERT: [number, number][] = [[1, 0.78], [2, 0.7], [3, 0.53], [4, 0.48], [5, 0.42], [6, 0.35], [7, 0.31], [8, 0.26], [10, 0.22]];
 /** Chance to convert a fourth (or third) down of `distance` yards: the table, interpolated, plus (offenseRating − 70) × 0.004. */
 export function convertChance(distance: number, offenseRating: number): number {
   const d = Math.max(1, distance);
   let base: number;
-  if (d >= 10) base = Math.max(0.05, 0.27 - 0.02 * (d - 10));
+  if (d >= 10) base = Math.max(0.05, 0.22 - 0.025 * (d - 10));
   else { const k = CONVERT.findIndex(([x]) => x >= d); const [x1, y1] = CONVERT[k], [x0, y0] = CONVERT[Math.max(0, k - 1)]; base = x1 === x0 ? y1 : y0 + (y1 - y0) * (d - x0) / (x1 - x0); }
   return clamp(base + (offenseRating - 70) * 0.004, 0.02, 0.95);
 }
 
 const PLAY_SECONDS = 5, PUNT_NET = 40;
+/** Fourth-down misjudgement: win-probability noise per option, × (1 − game management/100); and NFL caution, a conventional lean against going
+ *  for it that aggression moves (plan E task 8: with no caution and 0.06 noise coaches went for 4th and 7+ deep in their own end). */
+export const FOURTH_NOISE = 0.04, FOURTH_CAUTION = 0.02;
 /** The state after a fourth-down choice resolves; the game ends when regulation runs out with a winner. */
 function after(s: GameState, change: Partial<GameState>, points = 0): GameState {
   const me = s.possession, clock = Math.max(0, s.clock - PLAY_SECONDS);
@@ -58,8 +62,8 @@ export function fourthDown(i: FourthDownInput): { choice: FourthChoice; values: 
   if (s.quarter >= 4 && s.clock < 120 && margin < -3 && s.timeouts[me] === 0 && s.clock < 30) allowed.delete('fieldGoal');
   if (s.quarter < 4 && s.distance >= 10 && s.spot <= 20) allowed.delete('go');
 
-  const sd = 0.06 * (1 - hc.ratings.gameManagement / 100);
-  const lean = 0.01 * (hc.preferences.aggression - 50) / 50 + 0.005 * (hc.personality.temperament - 50) / 50;
+  const sd = FOURTH_NOISE * (1 - hc.ratings.gameManagement / 100);
+  const lean = -FOURTH_CAUTION + 0.015 * (hc.preferences.aggression - 50) / 50 + 0.005 * (hc.personality.temperament - 50) / 50;
   const seen: Record<FourthChoice, number> = { go: go + lean + i.rng.normal(0, sd), punt: punt + i.rng.normal(0, sd), fieldGoal: fieldGoal + i.rng.normal(0, sd) };
   const choice = [...allowed].sort((a, b) => seen[b] - seen[a])[0] ?? 'go';
   return { choice, values };
@@ -112,11 +116,21 @@ export function tempo(i: DecideInput): Tempo {
   if (s.quarter >= 4 && m > 0) return i.rng.chance(0.92) ? 'milk' : 'huddle';
   if (s.quarter >= 4 && m < -8 && left < 420) return 'hurry';
   const pref = i.hc.preferences.tempo / 100, r = i.rng.next();
-  return r < 0.02 + 0.3 * pref * pref ? 'hurry' : r > 0.98 ? 'milk' : 'huddle';
+  return r < HURRY_BASE + HURRY_PREF * pref * pref ? 'hurry' : r > 0.98 ? 'milk' : 'huddle';
+}
+/** Hurry-up outside the late-game rules: base + pref² × slope (plan E task 8: 0.02 + 0.3 p² gave 18% of snaps). */
+export const HURRY_BASE = 0.01, HURRY_PREF = 0.12;
+/** Pass-rate shift (percentage points) when chasing: trailing in the last 2:00 of the fourth, or by 9+ with under 7:00 left. */
+export function chasePassShift(s: GameState, side: Side): number {
+  if (s.quarter < 4) return 0;
+  const m = marginOf(s, side), left = halfLeft(s);
+  if (m < 0 && left <= 120) return 35;
+  if (m < -8 && left < 420) return 15;
+  return 0;
 }
 /** Game seconds from the end of the last play to the snap: off the 40-second play clock, or the 25-second clock after a stop. */
 export function snapSeconds(t: Tempo, afterStop: boolean, rng: Rng): number {
-  const [lo, hi] = afterStop ? (t === 'hurry' ? [6, 10] : t === 'milk' ? [22, 25] : [15, 22]) : (t === 'hurry' ? [8, 14] : t === 'milk' ? [37, 40] : [25, 34]);
+  const [lo, hi] = afterStop ? (t === 'hurry' ? [6, 10] : t === 'milk' ? [22, 25] : [15, 22]) : (t === 'hurry' ? [8, 14] : t === 'milk' ? [38, 40] : [32, 39]);
   return Math.round(lo + (hi - lo) * rng.next());
 }
 

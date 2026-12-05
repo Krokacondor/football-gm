@@ -73,7 +73,7 @@ export function preSnapFouls(rng: Rng, offense: Actor[], defense: Actor[], ctx: 
   const flag = (foul: Foul, a: Actor): Flag => ({ foul, side: a.side, player: a.id, t: 0, spotX: ctx.losX });
   for (const a of offense) {
     const calm = (effective(a, 'discipline', ctx) + effective(a, 'composure', ctx)) / 2;
-    if (rng.chance(0.0012 * foulScale(calm) * (1 + 0.8 * (ctx.crowd ?? 0)))) return flag('falseStart', a);
+    if (rng.chance(0.0013 * foulScale(calm) * (1 + 0.8 * (ctx.crowd ?? 0)))) return flag('falseStart', a);
   }
   for (const a of offense) if (rng.chance(FORMATION_BASE * foulScale(effective(a, 'awareness', ctx)))) return flag('illegalFormation', a);
   for (const a of defense) if (rng.chance(NEUTRAL_ZONE_BASE * foulScale(effective(a, 'discipline', ctx)))) return flag('neutralZone', a);

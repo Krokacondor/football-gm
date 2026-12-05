@@ -9,6 +9,10 @@ import { drivenByBlock } from './rush.js';
 
 /** Seconds after the handoff the back runs the scripted path; then how strongly vision still pulls him to the designed hole while behind the line. */
 export const AIM_COMMIT = 0.3, AIM_PULL = 1.2;
+/** How deep an under-center QB drops on a draw to meet the back (yd behind the line). */
+export const DRAW_DROP = -4.2;
+/** How wide a scrambling QB behind the line gives an engaged defender (yd; a back gives 1.7). */
+export const SCRAMBLE_WALL = 2.8;
 /** Ball-carrier vision: sample headings, score progress against threats, turn at a rate set by vision and agility. */
 export const carrier: Brain = (self, w) => {
   if (self.mem.wrap !== undefined) {
@@ -34,17 +38,19 @@ export const carrier: Brain = (self, w) => {
   if (isQb && w.scramble && self.x > 0.5 && near < 1.5) { self.mem.wrap = w.t; self.mem.fp = self.x; self.mem.slid = true; w.events.push({ t: w.t, kind: 'slide', actor: self.id }); return; }
   const v = Math.max(5.5, Math.hypot(self.vx, self.vy)), head = self.mem.head as number ?? base;
   const hemmed = Math.abs(self.y) > HALF_WIDTH - 3 && near < 3;
+  const pocket = isQb && w.scramble && self.x < 0;
   let best = -1e9, bestA = head;
   for (let a = -1.5; a <= 1.5001; a += 0.1) {
     const ang = base + a;
     let s = 0;
-    for (const T of [0.3, 0.65, 1.05]) {
+    for (const T of pocket ? [0.3, 0.65, 1.05, 1.5] : [0.3, 0.65, 1.05]) {
       const x = self.x + Math.cos(ang) * v * T, y = self.y + Math.sin(ang) * v * T;
       s += Math.cos(a) * 1.15;
       if (Math.abs(y) > HALF_WIDTH - 1) s += hemmed ? 0.6 : isQb ? -0.4 : -1.4;
       for (const d of w.actors) {
         if (d.side === self.side) continue;
-        const bl = blockOn(w, d) !== undefined || (self.side === 'D' && (d.mem.slowUntil as number ?? 0) > w.t), q = bl ? 0.15 : 0.6, rad = bl ? 1.7 : 3.2;
+        // A scrambling QB still behind the line treats the engaged line as a wall (plan E task 8: he cut back into the pile and was tackled by it).
+        const bl = blockOn(w, d) !== undefined || (self.side === 'D' && (d.mem.slowUntil as number ?? 0) > w.t), q = bl ? 0.15 : 0.6, rad = bl ? (pocket ? SCRAMBLE_WALL : 1.7) : 3.2;
         const L = Math.hypot(d.x + d.vx * T * q - x, d.y + d.vy * T * q - y);
         if (L < rad) s -= (rad - L) * 0.8;
       }
@@ -133,7 +139,8 @@ export const qbHandoff: Brain = (qb, w) => {
     return;
   }
   const draw = c === 'draw';
-  if (draw) go(qb, w, (qb.mem.sx as number) - 1, w.losY - s * 0.2, { k: 0.5 });
+  // Under center he drops to meet the tailback (plan E task 8: a one-yard drop met him ~1.5 s after the snap); in the gun he shows pass in place.
+  if (draw) go(qb, w, under ? Math.min((qb.mem.sx as number) - 1, DRAW_DROP) : (qb.mem.sx as number) - 1, w.losY - s * 0.2, { k: under ? 0.75 : 0.5 });
   else go(qb, w, under ? -3.2 : -5.3, w.losY - s * (under ? 0.5 : 0.1), { k: under ? 0.75 : 0.3 });
   const minT = draw ? 0.85 : c === 'dive' ? 0.3 : 0.5;
   if (w.t > minT && Math.hypot(rb.x - qb.x, rb.y - qb.y) < 1.15) giveBall(w, qb, rb, 'handoff');

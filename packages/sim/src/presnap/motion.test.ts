@@ -68,3 +68,20 @@ test('illegal motion only happens with motion', async () => {
   for (let n = 0; n < 400; n++) { const { play, m, flip, losY } = samples[n % samples.length]; if (fouled(simulatePlay(input(play, m, flip, losY, 2000 + n)))) withMotion++; if (n % 20 === 0) await new Promise<void>(r => setImmediate(r)); }
   expect(without).toBe(0); expect(withMotion).toBeGreaterThan(0);
 }, 120000);
+
+// User report: on some motions the whole defensive line swapped places. Front slots are named by strength (the weak end, the strong
+// tackle…): when the motion flipped the strength each slot's new spot was on the other side and its player walked across the formation.
+// Linemen and linebackers stay on their side and slide; whoever stands on the new strong side takes the strong-side job.
+test('when motion flips the strength the front slides; nobody walks across the formation', () => {
+  let flips = 0, worst = 0;
+  for (const { play, m, flip, losY } of samples.filter(s => s.m.kind === 'across')) {
+    const w = buildWorld({ ...input(play, m, flip, losY), call: LIBRARY.defense.find(d => d.id === '43-over/c3')! });
+    const pre = w.shared.preDef as Record<string, { x: number; y: number }>, front = w.shared.front as { slots: { slot: string; role: string }[] };
+    for (const a of w.actors) {
+      const role = front.slots.find(s => s.slot === a.slot)?.role;
+      if (a.side !== 'D' || !pre[a.slot] || !['DL', 'EDGE', 'LB'].includes(role ?? '')) continue;
+      const dy = Math.abs(a.y - pre[a.slot].y); worst = Math.max(worst, dy); if (dy > 3) flips++;
+    }
+  }
+  expect(worst).toBeLessThanOrEqual(6);
+});

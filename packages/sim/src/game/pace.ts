@@ -8,11 +8,14 @@ export type GapKind = 'huddle' | 'hurry' | 'spike' | 'kneel' | 'timeout' | 'chan
 /** The matchup card before the opening kickoff (teams, site, weather), in broadcast seconds. */
 export const MATCHUP_SECONDS = 4;
 
+/** The longest hurry-up or spike race on the broadcast: the 25-s play clock (plan E task 8: deep routes now run 60 yd, and a receiver
+ *  crossing to the far side for the next formation could need more than the old 14 s cap — he then jumped into place at the snap). */
+export const HURRY_GAP_MAX = 25;
 export function gapSeconds(kind: GapKind, travel: number): number {
   switch (kind) {
     case 'huddle': return 1.5;
-    case 'hurry': return Math.min(14, Math.max(0, travel) / 6 + 0.5);
-    case 'spike': return Math.min(14, Math.max(0, travel) / 8 + 0.4);
+    case 'hurry': return Math.min(HURRY_GAP_MAX, Math.max(0, travel) / 6 + 0.5);
+    case 'spike': return Math.min(HURRY_GAP_MAX, Math.max(0, travel) / 8 + 0.4);
     case 'kneel': return 0.8;
     case 'timeout': case 'twoMinute': case 'change': return 1.5;
     case 'score': case 'quarter': return 2;
