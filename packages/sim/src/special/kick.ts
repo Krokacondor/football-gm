@@ -20,7 +20,7 @@ const RANGE_SD = 2.5, POST = 3.08;
 export function kickCheck(rng: Rng, kicker: Actor, spec: KickSpec, ctx: RatingCtx): KickFlight {
   switch (spec.kind) {
     case 'fieldGoal': return { distance: fgRange(kicker, ctx) + rng.normal(0, RANGE_SD), hang: 1.3 + spec.aimX * 0.012, lateral: rng.normal(WIND_DRIFT.fieldGoal * (ctx.wind?.across ?? 0), fgSigma(kicker, spec.aimX, ctx)), height: 12 };
-    case 'onside': return { distance: 10 + rng.next() * 3, hang: 1.4, lateral: rng.normal(0, 2), height: 6 };   // a high hop so the cover team arrives with it
+    case 'onside': return { distance: 10 + rng.next() * 3, hang: 1.65, lateral: rng.normal(0, 2), height: 6 };   // a hop kick: about 1.65 s to come down near the 10, so a cover team starting from a standstill (NFL 6-6) can arrive with it
     case 'squib': return { distance: 30 + rng.next() * 10, hang: 1.5, lateral: rng.normal(0, 3), height: 2 };
     case 'kickoff': {
       const acc = effective(kicker, 'kickAccuracy', ctx);

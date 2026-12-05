@@ -48,10 +48,13 @@ export const returner: Brain = (self, w) => {
   if (k.land) go(self, w, k.land.x - 4, k.land.y + (self.y > k.land.y ? 4 : -4), { k: 0.6 });
 };
 
-/** Return-team blockers: after the kick, drop to form the wall on the scheme side; after the catch, screen for the returner. */
+/** NFL 6-3 (2025 kickoff): setup-zone receivers keep both feet down until the ball touches the ground or a player in the landing zone.
+ *  On a declared onside kick (6-6) the hands team may move once it is kicked. */
+export const setupZoneReleased = (k: KickState): boolean => (k.kind === 'onside' && k.scheme === 'hands' ? k.launched : k.landed);
+/** Return-team blockers: hold until the ball lands or is caught; then take a man in the coverage (wall schemes set up on their side). */
 export const returnBlocker: Brain = (self, w) => {
   const k = ks(w);
-  if (!k.launched) return;
+  if (!setupZoneReleased(k)) return;
   if (w.carrier && w.carrier.side === self.side) { returnConvoy(self, w); return; }
   if (w.ball.mode === 'loose') { go(self, w, w.ball.x, w.ball.y, { arrive: false }); return; }
   if (k.scheme === 'hands') { const L = k.land ?? { x: 12, y: 0 }; go(self, w, L.x, L.y + ((self.mem.laneY as number) ?? 0) * 0.3, { arrive: false }); return; }

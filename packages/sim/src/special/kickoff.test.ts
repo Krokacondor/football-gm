@@ -44,3 +44,38 @@ test('a returner downed in his own end zone: touchback if he caught it there or 
   expect(endZoneDown(100.5, undefined)).toBe('touchback');
   expect(endZoneDown(100.5, 96)).toBe('safety');
 });
+
+// User report + NFL 6-3 (2025 kickoff): receivers in the setup zone keep both feet down until the ball touches the ground or a player
+// in the landing zone; then the blockers take a man in the coverage instead of running back toward the returner.
+const pos = (r: SpecialResult, f: SpecialResult['frames'][number], i: number) => [f.pos[2 * i], f.pos[2 * i + 1]] as const;
+test('setup-zone receivers do not move until the ball lands or is caught', () => {
+  for (const s of range(20)) {
+    const r = kickoff('ko-deep-middle', 'kr-wall', s), land = r.events.find(e => e.kind === 'catch' || e.kind === 'land' || e.kind === 'muff');
+    if (!land) continue;
+    const f0 = r.frames[0], before = r.frames.filter(f => f.t < land.t - 0.05);
+    for (const [i, a] of r.actors.entries()) if (a.side === 'D' && /^[FB]\d/.test(a.slot))
+      for (const f of before) expect(Math.hypot(pos(r, f, i)[0] - pos(r, f0, i)[0], pos(r, f, i)[1] - pos(r, f0, i)[1])).toBeLessThan(0.1);
+  }
+});
+test('on a declared onside kick the kicking team stands at its line until the ball is kicked (NFL 6-6)', () => {
+  const r = kickoff('ko-onside', 'kr-hands', 3), kick = r.events.find(e => e.kind === 'kick')!, f0 = r.frames[0];
+  for (const [i, a] of r.actors.entries()) if (a.side === 'O' && a.slot !== 'K')
+    for (const f of r.frames.filter(f => f.t < kick.t - 0.05)) expect(Math.abs(pos(r, f, i)[0] - pos(r, f0, i)[0])).toBeLessThan(0.1);
+});
+test('after the catch the return team blocks the coverage instead of converging on the returner', () => {
+  let near = 0, total = 0;
+  for (const s of range(60)) {
+    const r = kickoff('ko-deep-middle', 'kr-middle', s), c = r.events.find(e => e.kind === 'catch');
+    if (!c || r.deadAt < c.t + 1.5) continue;
+    const f = r.frames.find(q => q.t >= c.t + 1.5)!, ki = r.actors.findIndex(a => a.id === c.actor);
+    const cover = r.actors.map((a, i) => [a, i] as const).filter(([a]) => a.side === 'O');
+    for (const [i, a] of r.actors.entries()) {
+      if (a.side !== 'D' || !/^[FB]\d/.test(a.slot)) continue;
+      const [x, y] = pos(r, f, i), toCover = Math.min(...cover.map(([, j]) => Math.hypot(pos(r, f, j)[0] - x, pos(r, f, j)[1] - y)));
+      const toRet = Math.hypot(pos(r, f, ki)[0] - x, pos(r, f, ki)[1] - y);
+      total++; if (toCover < toRet && toCover < 3) near++;
+    }
+  }
+  expect(total).toBeGreaterThan(100);
+  expect(near / total).toBeGreaterThan(0.6);
+});

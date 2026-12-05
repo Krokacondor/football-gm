@@ -166,8 +166,8 @@ export function simulateSpecial(i: SpecialInput): SpecialResult {
   w.shared.kick = k;
   const kickerA = w.actors.find(a => a.slot === 'K')!, flight = kickCheck(w.rng, kickerA, i.play.kick!, { tags: w.tags, wind: i.wind });
   for (const a of w.actors) {
-    // Onside: the kicking team takes a running start to the line, then attacks the ball once it is kicked.
-    if (a.side === 'O') w.brains.set(a.id, a.slot === 'K' ? kicker : kind === 'onside' ? (self, ww) => { if (ks(ww).launched) toBall(self, ww); else go(self, ww, 0.6, self.y, { arrive: false }); } : coverage);
+    // Onside: the kicking team keeps both feet down at its line until the ball is kicked (NFL 6-6), then attacks the ball.
+    if (a.side === 'O') w.brains.set(a.id, a.slot === 'K' ? kicker : kind === 'onside' ? (self, ww) => { if (ks(ww).launched) toBall(self, ww); } : coverage);
     else w.brains.set(a.id, a.slot === 'KR' || a.slot === 'KR2' ? returner : returnBlocker);
   }
   // Onside: the kicking team may recover only once the ball has gone 10 yards.

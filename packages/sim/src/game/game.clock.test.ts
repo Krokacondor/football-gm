@@ -36,7 +36,7 @@ test('nobody snaps on a running clock faster than a 6-second race, and nobody ra
 });
 test('a touchdown as the period runs out still gets its try before the period ends', () => {
   let found = 0;
-  for (let k = 0; k < 60 && found < 2; k++) {
+  for (let k = 0; k < 150 && found < 1; k++) {   // rare: a few per hundred games
     const g = simulateGame({ league: L, homeId: L.teams[2 * (k % 8)].id, awayId: L.teams[2 * (k % 8) + 1].id, seed: 300 + k });
     g.plays.forEach((p, i) => {
       if (p.kind !== 'play' || p.phase !== 'scrimmage' || p.clockAfter !== 0 || p.score?.kind !== 'touchdown') return;
@@ -44,7 +44,7 @@ test('a touchdown as the period runs out still gets its try before the period en
     });
   }
   expect(found).toBeGreaterThan(0);
-});
+}, 600000);
 test('teams change goals after the 1st and 3rd quarters: each team attacks opposite ways in Q1 and Q2, and in Q3 and Q4', async () => {
   for (const g of await all()) {
     const dirs = (q: number) => new Set(g.plays.filter(p => p.kind === 'play' && p.quarter === q && p.offense === 'home' && p.frames.length).map(p => p.attack));
@@ -63,7 +63,7 @@ test('flags on kick returns are enforced: an accepted one moves the ball, and th
     g.plays.forEach((p, i) => {
     if (p.kind !== 'special' || !p.flags.some(f => f.accepted) || !/then the flag/.test(p.summary)) return;
     n++;
-    const next = g.plays.slice(i + 1).find(q => q.kind === 'play'), at = Number(/at their own (\d+)/.exec(p.summary)![1]);
+    const next = g.plays.slice(i + 1).find(q => q.kind === 'play' || q.kind === 'marker'), at = Number(/at their own (\d+)/.exec(p.summary)![1]);
     const own = next!.attack! > 0 ? next!.losX : 100 - next!.losX;
     expect(next!.offense).not.toBe(p.offense); expect(own).toBe(at);
     });

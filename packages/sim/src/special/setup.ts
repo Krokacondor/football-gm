@@ -9,7 +9,7 @@ export function kickoffAlignment(losX: number, play: SpecialPlay, ret: SpecialPl
   const cover = coverX(losX), goal = 100 - losX, declaredOnside = play.kick?.kind === 'onside' && ret.scheme === 'hands';
   const ys = [-24, -18.5, -13, -8, -3.5, 3.5, 8, 13, 18.5, 24];
   // A declared onside kick: the kicking team lines up at the ball and the hands team 10 yards away. Otherwise the modern set alignment.
-  const kickX = declaredOnside ? -5 : cover;
+  const kickX = declaredOnside ? -0.5 : cover;
   const kicking: Spot[] = [{ slot: 'K', x: -7, y: 0 }, ...ys.map((y, i) => ({ slot: i < 5 ? `L${5 - i}` : `R${i - 4}`, x: kickX, y }))];
   const front = declaredOnside ? 10 : goal - 35, back = declaredOnside ? 16 : goal - 30, kr = declaredOnside ? 26 : goal - 3;
   const receiving: Spot[] = [
