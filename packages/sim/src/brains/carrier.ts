@@ -31,7 +31,7 @@ export const carrier: Brain = (self, w) => {
   // The offense attacks +x; a defender carrying after a turnover attacks −x. Headings are absolute angles; candidates fan around the attack direction.
   const base = self.side === 'O' ? 0 : Math.PI;
   const near = w.actors.filter(d => d.side !== self.side).reduce((m, d) => Math.min(m, Math.hypot(d.x - self.x, d.y - self.y)), 99);
-  if (isQb && w.scramble && self.x > 0.5 && near < 1.5) { self.mem.wrap = w.t; self.mem.slid = true; w.events.push({ t: w.t, kind: 'slide', actor: self.id }); return; }
+  if (isQb && w.scramble && self.x > 0.5 && near < 1.5) { self.mem.wrap = w.t; self.mem.fp = self.x; self.mem.slid = true; w.events.push({ t: w.t, kind: 'slide', actor: self.id }); return; }
   const v = Math.max(5.5, Math.hypot(self.vx, self.vy)), head = self.mem.head as number ?? base;
   const hemmed = Math.abs(self.y) > HALF_WIDTH - 3 && near < 3;
   let best = -1e9, bestA = head;

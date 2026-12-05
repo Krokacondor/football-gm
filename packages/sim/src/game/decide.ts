@@ -93,14 +93,16 @@ export function spikeOrKneel(i: DecideInput): 'spike' | 'kneel' | 'none' {
 /**
  * The kick to end a half (any margin in the 2nd quarter; tying or winning, down 0–3, in the 4th and overtime), from field-goal range.
  * Clock running with a timeout: let it run to 0:02–0:04 and call the timeout ('timeout'; from 0:45 in the 4th, rather than snap another
- * play, and from 0:08 before the half). Running with none: the kicking unit's fire drill under 0:08. Clock stopped under 0:08: kick now.
+ * play, and from 0:08 before the half). Running with none: the kicking unit's fire drill (FIRE_DRILL: it takes 9–12 s, so from 0:25 down
+ * to 0:13; under that the half runs out). Clock stopped under 0:08: kick now.
  */
+export const FIRE_DRILL = { from: 25, to: 13, min: 9, max: 12 };
 export function lastSecondFieldGoal(i: DecideInput): 'none' | 'now' | 'timeout' | 'fireDrill' {
   const { s } = i, m = marginOf(s, i.side), late = s.quarter >= 4;
   if (!lateHalf(s) || s.phase !== 'scrimmage' || !inRange(i) || (late && (m < -3 || m > 0))) return 'none';
   if (!s.running) return s.clock <= 8 ? 'now' : 'none';
   if (s.timeouts[i.side] > 0) return s.clock <= (late ? 45 : 8) ? 'timeout' : 'none';
-  return s.clock <= 8 ? 'fireDrill' : 'none';
+  return s.clock <= FIRE_DRILL.from && s.clock >= FIRE_DRILL.to ? 'fireDrill' : 'none';
 }
 
 /** Tempo: hurry when trailing in the last 2:00 of a half, milk when leading in the fourth, otherwise the coach's tempo preference. */

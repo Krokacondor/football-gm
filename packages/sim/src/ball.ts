@@ -11,7 +11,7 @@ import { effective, type RatingCtx, type Wind } from './ratings.js';
 export const ballSpeed = (qb: Actor, ctx: RatingCtx) => 17 + effective(qb, 'armStrength', ctx) * 0.06;
 
 /** Scatter (plan E): yd per yd of distance, scaled by accuracy so a 10-point accuracy gap moves placement clearly. */
-export const SCATTER_SLOPE = 0.0214, SCATTER_ACC_BASE = 3.6, SCATTER_ACC_SLOPE = 3.5;
+export const SCATTER_SLOPE = 0.0205, SCATTER_ACC_BASE = 3.6, SCATTER_ACC_SLOPE = 3.5;
 /** Where a throw lands relative to the aim point. Accuracy rating by depth; pressure multiplies the scatter. */
 export function throwScatter(rng: Rng, qb: Actor, distance: number, hurried: number, tags: readonly SituationTag[], onRun = false, wind?: Wind): { dx: number; dy: number } {
   const key = distance < 10 ? 'shortAccuracy' : distance < 20 ? 'mediumAccuracy' : 'deepAccuracy';

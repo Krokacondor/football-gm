@@ -21,6 +21,19 @@ test('the play clock runs before a punt or field goal when the clock was running
   });
   expect(n).toBeGreaterThan(20);
 });
+// Plan E (found by the test above): a trailing team snapped with 0:01 left on a running clock, even at the end of the 1st quarter.
+// The fastest snap on a running clock (the race to spike) takes 6 s; with less the period ends, and quarters 1 and 3 have no race at all.
+test('nobody snaps on a running clock faster than a 6-second race, and nobody races the end of the 1st or 3rd quarter', async () => {
+  let n = 0;
+  for (const g of await all()) g.plays.forEach((p, i) => {
+    const prev = g.plays[i - 1];
+    if (p.kind !== 'play' || !prev || prev.kind !== 'play' || prev.phase !== 'scrimmage' || prev.result !== 'tackle' || prev.flags.some(f => f.accepted)) return;
+    if (prev.quarter !== p.quarter || prev.clockAfter === 0 || p.phase === 'try' || p.offense !== prev.offense) return;   // a change of possession stops the clock
+    n++; expect(prev.clockAfter! - p.clockBefore!, `${prev.summary} -> ${p.summary}`).toBeGreaterThanOrEqual(6);
+    if (p.quarter === 1 || p.quarter === 3) expect(prev.clockAfter! - p.clockBefore!).toBeGreaterThanOrEqual(8);   // hurry-up minimum (decide.ts snapSeconds)
+  });
+  expect(n).toBeGreaterThan(100);
+});
 test('a touchdown as the period runs out still gets its try before the period ends', () => {
   let found = 0;
   for (let k = 0; k < 60 && found < 2; k++) {

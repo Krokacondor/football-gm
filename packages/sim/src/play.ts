@@ -152,20 +152,20 @@ function outcomeOf(w: World, i: PlayInput): PlayOutcome {
   if (end === 'incomplete' || end === 'throwaway') { yards = 0; endX = 0; }
   else if (defHolder) {
     // Change of possession: the defense has the ball where its returner went down (offense coordinates).
-    possessionChange = true; endX = defHolder.x;
+    possessionChange = true; endX = end === 'touchdown' ? defHolder.x : (defHolder.mem.fp as number | undefined) ?? defHolder.x;
     if (turnoverKind === 'interception') stats.int = defHolder.playerId; else stats.fumbleLost = true;
-    const raw = i.losX + defHolder.x;
+    const raw = i.losX + endX;
     if (end === 'touchdown') { scoredBy = 'defense'; returnSpot = undefined; }
     else if (defHolder.mem.touchback || raw >= 100) { touchback = true; returnSpot = 20; }
     else returnSpot = Math.max(1, Math.min(99, Math.round(100 - raw)));
   } else {
     const holder = c ?? qb;
-    endX = end === 'touchdown' ? 100 - i.losX : holder.x;
+    endX = end === 'touchdown' ? 100 - i.losX : (holder.mem.fp as number | undefined) ?? holder.x;   // forward progress (NFL 3-12-1)
     yards = Math.round(endX);
     if (end === 'sack' || (end === 'timeout' && !c)) { stats.sack = true; stats.passAtt = undefined; }
     if (c && c.side === 'O' && w.events.some(e => e.kind === 'catch')) { stats.completion = true; stats.passYards = yards; }
     if (end === 'touchdown') scoredBy = 'offense';
-    else if (i.losX + holder.x <= 0) safety = true;
+    else if (i.losX + endX <= 0) safety = true;
   }
   const finalEnd: PlayEnd = defHolder && end !== 'touchdown' ? (turnoverKind ?? 'fumble') : end === 'timeout' ? (c ? 'tackle' : 'sack') : end;
   const raw = Math.round(i.losX + endX);

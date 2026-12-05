@@ -20,22 +20,67 @@ export function tackleChance(tackler: Actor, carrier: Actor, helpers: number, cl
 const softCeiling = (x: number) => (x <= 0.8 ? x : 0.97 - 0.17 * Math.exp(-(x - 0.8) / 0.17));
 /**
  * After the wrap (plan E): how fast the carrier's momentum dies (per second) and how hard he keeps driving forward (yd/s²),
- * from his power against the tackler's hit power. A strong back falls forward for the extra yard; a big hit stops him.
+ * from his power against the tackler's hit power, and how long he stays up. Plan E (user report): momentum used to die slowly
+ * (2.4/s) from the runner's own speed, so every tackled runner glided ~1.8 yd at speed, even into a head-on hit. Now the wrap is a
+ * collision first (wrapImpact), then leg drive: he pushes the pile at a jog (drive / decay ≈ 1–3 yd/s) until he goes down.
+ * A strong back against a weak tackler drives longer and harder; a big hitter stops him (the spot stays at his forward progress).
  */
-export const WRAP_DECAY_BASE = 2.4, WRAP_DECAY_SLOPE = 0.06, WRAP_DRIVE_BASE = 1.2, WRAP_DRIVE_SLOPE = 0.04;
-export function wrapPhysics(carrier: Actor, tackler: Actor, ctx: RatingCtx): { decay: number; drive: number } {
+export const WRAP_DECAY_BASE = 3, WRAP_DECAY_SLOPE = 0.03, WRAP_DRIVE_BASE = 10, WRAP_DRIVE_SLOPE = 0.12;
+export const WRAP_DOWN_BASE = 1.0, WRAP_DOWN_SLOPE = 0.01;
+export function wrapPhysics(carrier: Actor, tackler: Actor, ctx: RatingCtx): { decay: number; drive: number; down: number } {
   const edge = effective(carrier, 'power', ctx) - effective(tackler, 'hitPower', ctx);
-  return { decay: clamp(WRAP_DECAY_BASE - WRAP_DECAY_SLOPE * edge, 1.5, 7), drive: clamp(WRAP_DRIVE_BASE + WRAP_DRIVE_SLOPE * edge, 0, 3) };
+  return { decay: clamp(WRAP_DECAY_BASE - WRAP_DECAY_SLOPE * edge, 2, 6), drive: clamp(WRAP_DRIVE_BASE + WRAP_DRIVE_SLOPE * edge, -2, 10),
+    down: clamp(WRAP_DOWN_BASE + WRAP_DOWN_SLOPE * edge, 0.4, 1.3) };
 }
+/**
+ * The wrap as an inelastic collision: the carrier and the tackler move off together at their shared velocity, each weighted
+ * by how hard he plays (carrier power, tackler hit power). A square head-on hit stops the runner; a tackle from behind carries him on.
+ */
+export function wrapImpact(carrier: Actor, tackler: Actor, ctx: RatingCtx): { vx: number; vy: number } {
+  const mc = 1 + (effective(carrier, 'power', ctx) - 60) / 100, mt = 1 + (effective(tackler, 'hitPower', ctx) - 60) / 100;
+  return { vx: (mc * carrier.vx + mt * tackler.vx) / (mc + mt), vy: (mc * carrier.vy + mt * tackler.vy) / (mc + mt) };
+}
+/**
+ * Breaking a wrap (user request, plan E): once, 0.25 s into the wrap, the carrier's power and balance against the tackler's
+ * tackling; every other defender already in the pile makes it harder. A big back or tight end sheds a small tackler and runs on.
+ */
+export const BREAK_AT = 0.25, BREAK_BASE = 0.06, BREAK_SLOPE = 0.006, BREAK_HELPER = 0.12;
+export function breakChance(carrier: Actor, tackler: Actor, helpers: number, ctx: RatingCtx): number {
+  const strength = 0.6 * effective(carrier, 'power', ctx) + 0.4 * effective(carrier, 'balance', ctx);
+  return clamp(BREAK_BASE + BREAK_SLOPE * (strength - effective(tackler, 'tackling', ctx)) - BREAK_HELPER * helpers, 0, 0.4);
+}
+/** Running through a hit (a missed tackle on a hard closing hit) costs the carrier this share of his speed; the tackler bounces off. */
+export const TRUCK_KEEP = 0.8;
+/** Each defender who joins the pile: less leg drive (yd/s²), and the carrier goes down within this many seconds. */
+export const GANG_DRIVE = 2, GANG_DOWN = 0.5;
 export const fumbleChance = (carrier: Actor, ctx: RatingCtx) => 0.012 * (1 + (60 - effective(carrier, 'ballSecurity', ctx)) / 40);
 
 const ballCarrier = (w: World): Actor | null => w.carrier ?? (w.ball.mode === 'held' && w.ball.holder?.slot === 'QB' && w.ball.holder.side === 'O' ? w.ball.holder : null);
+
+/** A wrapped carrier: defenders joining the pile end his drive sooner; once, he may break the wrap and run on. */
+function pile(w: World, c: Actor): void {
+  if (c.mem.sacked || c.mem.slid || c.mem.tackler === undefined) return;   // a sack, or a QB slide (no tackler)
+  const tackler = w.byId.get(c.mem.tackler as string), since = w.t - (c.mem.wrap as number);
+  const near = w.actors.filter(o => o.side !== c.side && o !== tackler && Math.hypot(o.x - c.x, o.y - c.y) < 1.2 && !blockOn(w, o)).length;
+  if (near > (c.mem.pile as number ?? 0)) {
+    c.mem.wrapDrive = (c.mem.wrapDrive as number) - GANG_DRIVE * (near - (c.mem.pile as number ?? 0));
+    c.mem.wrapDown = Math.min(c.mem.wrapDown as number, since + GANG_DOWN); c.mem.pile = near;
+  }
+  if (!tackler || c.mem.breakTried || since < BREAK_AT) return;
+  c.mem.breakTried = true;
+  const ctx: RatingCtx = { tags: [...w.tags, 'afterContact'] }, p = breakChance(c, tackler, near, ctx), ok = w.rng.chance(p);
+  w.log.add({ kind: 'breakTackle', actors: [c.id, tackler.id], inputs: { helpers: near }, chance: p, ok, outcome: ok ? `${c.slot} breaks the tackle` : 'held up' });
+  if (!ok) return;
+  for (const k of ['wrap', 'fp', 'tackler', 'wrapDecay', 'wrapDrive', 'wrapDown', 'pile', 'breakTried']) c.mem[k] = undefined;
+  tackler.mem.wrapping = undefined; tackler.mem.cool = w.t + 1.2;
+}
 
 /** Tackle attempts by defenders within 1.3 yd of the ball carrier (a lunge from beyond 1.05 yd is less likely to land). */
 export function attemptTackles(w: World): void {
   lateHits(w);
   const c = ballCarrier(w);
-  if (!c || w.dead || c.mem.wrap !== undefined) return;
+  if (!c || w.dead) return;
+  if (c.mem.wrap !== undefined) { pile(w, c); return; }
   const sack = c.side === 'O' && c.slot === 'QB' && !w.scramble && w.carrier === null;
   for (const d of w.actors) {
     if (d.side === c.side || (d.mem.cool as number ?? 0) > w.t) continue;
@@ -51,10 +96,14 @@ export function attemptTackles(w: World): void {
     const ctx: RatingCtx = { tags: [...w.tags, 'afterContact', 'openField'] };
     const reach = Math.hypot(d.x - c.x, d.y - c.y);
     const p = Math.max(0.1, tackleChance(d, c, helpers, closing, engaged, hits, sack, ctx) - Math.max(0, reach - 1.05) * (sack ? SACK_LUNGE_PENALTY : LUNGE_PENALTY)), ok = w.rng.chance(p);
-    w.log.add({ kind: 'tackle', actors: [d.id, c.id], inputs: { helpers, closing: Math.round(closing) }, chance: p, ok: !ok, outcome: ok ? (sack ? 'sack' : 'brings the carrier down') : 'missed tackle' });
+    // A miss on a hard closing hit is the carrier running through it (power, see tackleChance): it costs him speed.
+    const trucked = !ok && !sack && closing > 7;
+    w.log.add({ kind: 'tackle', actors: [d.id, c.id], inputs: { helpers, closing: Math.round(closing) }, chance: p, ok: !ok,
+      outcome: ok ? (sack ? 'sack' : 'brings the carrier down') : trucked ? 'runs through the tackle' : 'missed tackle' });
+    if (trucked) { c.vx *= TRUCK_KEEP; c.vy *= TRUCK_KEEP; d.vx *= 0.2; d.vy *= 0.2; d.mem.cool = w.t + 1.2; }
     if (ok) {
-      c.mem.wrap = w.t; c.mem.tackler = d.id; d.mem.wrapping = c.id;
-      if (!sack) { const wp = wrapPhysics(c, d, ctx); c.mem.wrapDecay = wp.decay; c.mem.wrapDrive = wp.drive; }
+      c.mem.wrap = w.t; c.mem.fp = c.x; c.mem.tackler = d.id; d.mem.wrapping = c.id;
+      if (!sack) { const wp = wrapPhysics(c, d, ctx), hit = wrapImpact(c, d, ctx); c.mem.wrapDecay = wp.decay; c.mem.wrapDrive = wp.drive; c.mem.wrapDown = wp.down; c.vx = hit.vx; c.vy = hit.vy; }
       // From behind, a hand can catch the face mask.
       if ((d.x - c.x) * c.vx + (d.y - c.y) * c.vy < 0) foulCheck(w, 'faceMask', d, 0.01);
       if (sack) { w.carrier = c; c.mem.since = w.t; c.mem.sacked = true; }
@@ -78,7 +127,7 @@ function lateHits(w: World): void {
   for (const d of w.actors) if (d.side === 'D' && !d.mem.lateHit && Math.hypot(d.x - qb.x, d.y - qb.y) < 1.0) { d.mem.lateHit = true; foulCheck(w, 'roughing', d, 0.03); }
 }
 
-/** Tacklers ride the carrier; the carrier goes down 0.42 s after the wrap; also sidelines, goal line and the play-length cap. */
+/** Tacklers ride the carrier; the carrier goes down after the wrap (0.42 s for a sack, else wrapPhysics' time); also sidelines, goal line and the play-length cap. */
 export function whistleSystem(w: World): void {
   if (w.dead) return;
   for (const d of w.actors) if (d.mem.wrapping) {
@@ -88,8 +137,10 @@ export function whistleSystem(w: World): void {
   const c = w.carrier;
   const g = w.shared.goalX as number | undefined, goalX = g ?? Infinity, ownGoal = g === undefined ? -Infinity : g - 100;
   if (c) {
+    // Forward progress (NFL 3-12-1): the furthest point of his advance once he is wrapped, whatever happens to him after.
+    if (c.mem.fp !== undefined) c.mem.fp = c.side === 'O' ? Math.max(c.mem.fp as number, c.x) : Math.min(c.mem.fp as number, c.x);
     const turnover = (w.shared.turnoverKind as 'interception' | 'fumble' | undefined) ?? 'fumble';
-    if (c.mem.wrap !== undefined && w.t - (c.mem.wrap as number) > 0.42) { endPlay(w, c.side === 'D' ? turnover : c.mem.sacked ? 'sack' : 'tackle'); return; }
+    if (c.mem.wrap !== undefined && w.t - (c.mem.wrap as number) > ((c.mem.wrapDown as number | undefined) ?? 0.42)) { endPlay(w, c.side === 'D' ? turnover : c.mem.sacked ? 'sack' : 'tackle'); return; }
     if (Math.abs(c.y) > HALF_WIDTH) { endPlay(w, c.side === 'D' ? turnover : 'outOfBounds'); return; }
     if (c.side === 'O' && c.x >= goalX) { endPlay(w, 'touchdown'); return; }
     if (c.side === 'D' && c.x <= ownGoal) { endPlay(w, 'touchdown'); return; }

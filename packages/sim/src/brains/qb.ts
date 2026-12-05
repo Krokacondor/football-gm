@@ -108,7 +108,7 @@ export function checkdownIndex(reads: readonly string[], readI: number): number 
 }
 /** Seconds after the snap of the QB's first look, by drop (plan E: NFL time to throw ≈ 2.8 s). */
 export const FIRST_READ = { quick: 1.1, gun: 2.0, three: 1.3, five: 2.0 };
-export const THROW_NEED_BASE = 1.2, THROW_NEED_DEPTH = -0.03;
+export const THROW_NEED_BASE = 1.2, THROW_NEED_DEPTH = -0.04;
 export const qbPass: Brain = (qb, w) => {
   if (w.ball.mode === 'snap') return;
   if (qb.mem.wrap !== undefined) { qb.mem.pendingTarget = undefined; return; }   // being sacked: no more decisions

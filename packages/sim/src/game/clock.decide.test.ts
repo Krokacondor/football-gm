@@ -56,13 +56,15 @@ test('garbage time is a decided fourth quarter only', () => {
   expect(garbageTime(d({ q: 4, clock: 300, margin: 28 }).s, 'home')).toBe(true); expect(garbageTime(d({ q: 3, clock: 300, margin: 28 }).s, 'home')).toBe(false);
   expect(garbageTime(d({ q: 4, clock: 300, margin: 3 }).s, 'home')).toBe(false);
 });
-test('last-second field goal: run the clock to 0:02–0:04 and use a timeout; with none, fire drill under 0:08; kick at once when the clock is stopped', () => {
+// Plan E: a fire drill (field-goal unit rushing on, no timeout) takes 9–12 s, so it runs from 0:25 down to 0:13; under that the half runs out.
+test('last-second field goal: run the clock to 0:02–0:04 and use a timeout; with none, fire drill from 0:25 to 0:13; kick at once when the clock is stopped', () => {
   const at = (clock: number, running: boolean, timeouts: number, margin = -1, quarter: 2 | 4 = 4) => ({ ...newGame({ openingKick: 'away' }), quarter, clock, running, phase: 'scrimmage' as const, possession: 'home' as const, spot: 80, down: 2 as const, distance: 6,
     score: { home: 20 + margin, away: 20 }, timeouts: { home: timeouts, away: 3 } });
   const lsfg = (s: ReturnType<typeof at>) => lastSecondFieldGoal({ s, hc: L.coaches[0], rng: createRng(1), side: 'home' });
   expect(lsfg(at(30, true, 1))).toBe('timeout');
   expect(lsfg(at(30, true, 0))).toBe('none');
-  expect(lsfg(at(7, true, 0))).toBe('fireDrill');
+  expect(lsfg(at(20, true, 0))).toBe('fireDrill'); expect(lsfg(at(13, true, 0))).toBe('fireDrill');
+  expect(lsfg(at(7, true, 0))).toBe('none'); expect(lsfg(at(26, true, 0))).toBe('none');
   expect(lsfg(at(7, false, 0))).toBe('now');
   expect(lsfg(at(30, true, 1, -7))).toBe('none');
   expect(lsfg(at(30, true, 1, 0, 2))).toBe('none');

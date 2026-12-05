@@ -21,7 +21,7 @@ import { describe, weekOnePlans } from '../scrimmage.js';
 import { ST_LIBRARY, type SpecialPlay } from '../special/library.js';
 import { simulateSpecial, type SpecialResult } from '../special/play.js';
 import { specialistFor } from '../special/units.js';
-import { fourthDown, garbageTime, intentionalSafety, kickoffChoice, lastSecondFieldGoal, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput, type Tempo } from './decide.js';
+import { FIRE_DRILL, fourthDown, garbageTime, intentionalSafety, kickoffChoice, lastSecondFieldGoal, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput, type Tempo } from './decide.js';
 import { isNeutral, leanShift, type Lean } from './lean.js';
 import { gapSeconds, type GapKind, MATCHUP_SECONDS } from './pace.js';
 import { chooseAcceptance, deadBallFoul, enforce, kickFoulSpot, PENALTIES, preSnapFouls, type Flag } from './penalties.js';
@@ -335,10 +335,14 @@ export function simulateGame(o: GameOptions): GameRecord {
     last.gap = { kind, seconds: gapSeconds(kind, Math.min(60, travel)) };
   };
   /** Run the clock to the snap (when it is running): a trailing team never lets it run out. False when the period or the possession changed. */
+/** The fastest snap on a running clock: the race to spike. */
+  const RACE_MIN = 6;
   const toSnap = (off: Side, seconds: () => number) => {
     if (!s.running) return true;
-    const want = seconds(), lead = s.score[off] > s.score[other(off)];
-    tick(lead ? want : Math.min(want, Math.max(0, s.clock - 1)));
+    // Racing the clock to get the snap off: only at the end of a half, only when not leading, and never faster than the race to spike
+    // (RACE_MIN s); with less left the period ends (plan E: teams snapped with 0:01 left, even at the end of the 1st quarter).
+    const want = seconds(), race = (s.quarter === 2 || s.quarter >= 4) && s.score[off] <= s.score[other(off)];
+    tick(race ? Math.min(want, Math.max(RACE_MIN, s.clock - 1)) : want);
     return s.phase === 'scrimmage' && s.possession === off;
   };
   const snap = () => {
@@ -356,7 +360,7 @@ export function simulateGame(o: GameOptions): GameRecord {
         const wait = s.clock - rng.int(2, 4);
         if (wait > 0) tick(wait);   // run the clock down, then stop it for the kick
         const t = callTimeout(s, off); if (t) { s = t; marker('timeout', `Timeout, ${teamName(off)}, to set up the kick.`); }
-      } else if (lsfg === 'fireDrill') tick(Math.min(snapSeconds('hurry', false, rng), Math.max(0, s.clock - 1)));   // the field-goal unit rushes on
+      } else if (lsfg === 'fireDrill') tick(rng.int(FIRE_DRILL.min, FIRE_DRILL.max));   // the field-goal unit rushes on (decide.ts: enough clock left)
       note(off, 'fieldGoal', `${teamName(off)} kick a ${fgYards}-yard field goal with ${s.clock} seconds left.`);
       fieldGoal(); return;
     }
