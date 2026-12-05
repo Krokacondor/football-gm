@@ -41,6 +41,15 @@ test('collect tackles on runs and passes', async () => {
   expect(all.length).toBeGreaterThan(200);
 }, 300000);
 
+// User report: after the whistle the tackled runner kept drifting, so the viewer never showed where he went down.
+test('a tackled runner stops dead at the whistle, so the replay shows where he went down', () => {
+  const drift = all.map(k => {
+    const id = k.r.checks.filter(c => c.kind === 'tackle' && c.outcome === 'brings the carrier down').at(-1)!.actors[1], ci = k.r.actors.findIndex(a => a.id === id), fs = k.r.frames.filter(f => f.t >= k.r.deadAt);
+    return Math.hypot(fs.at(-1)!.pos[2 * ci] - fs[0].pos[2 * ci], fs.at(-1)!.pos[2 * ci + 1] - fs[0].pos[2 * ci + 1]);
+  });
+  expect(Math.max(...drift)).toBeLessThan(0.05);
+});
+
 // Plan E (user report): every tackled runner glided on at speed (~1.8 yd), even into a head-on hit — his momentum just faded.
 // Now the hit is a collision, then he drives the pile at a jog: yards after contact come from leg drive, not coasting.
 test('no glide: a head-on hit takes most of the runner’s speed at once, then he pushes the pile at a jog', () => {

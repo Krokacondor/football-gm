@@ -9,7 +9,8 @@ import { applyScrimmage, type DownOutcome } from './score.js';
 import { other, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
 
-export type Foul = 'falseStart' | 'offside' | 'delay' | 'holdingO' | 'holdingD' | 'dpi' | 'opi' | 'illegalContact' | 'roughing' | 'faceMask' | 'blockInBack' | 'illegalMotion' | 'illegalShift';
+export type Foul = 'falseStart' | 'offside' | 'delay' | 'holdingO' | 'holdingD' | 'dpi' | 'opi' | 'illegalContact' | 'roughing' | 'faceMask' | 'blockInBack' | 'illegalMotion' | 'illegalShift'
+  | 'unnecessaryRoughness' | 'illegalFormation' | 'neutralZone';
 /** A flag: who, when, and where (spotX in the offense's yard lines, the play's line of scrimmage = losX). `player` is the actor id. */
 export interface Flag { foul: Foul; side: 'O' | 'D'; player: string; t: number; spotX: number }
 export interface PenaltyRule { yards: number; spot: 'previous' | 'foul' | 'succeeding'; autoFirst: boolean; lossOfDown: boolean; deadBall: boolean }
@@ -29,6 +30,19 @@ export const PENALTIES: Record<Foul, PenaltyRule> = {
   blockInBack: { yards: 10, spot: 'foul', autoFirst: false, lossOfDown: false, deadBall: false },
   illegalMotion: { yards: 5, spot: 'previous', autoFirst: false, lossOfDown: false, deadBall: false },
   illegalShift: { yards: 5, spot: 'previous', autoFirst: false, lossOfDown: false, deadBall: false },
+  // NFL 12-2-8: 15 yards, and an automatic first down when by the defense; the usual one is after the whistle, from where the run ended.
+  unnecessaryRoughness: { yards: 15, spot: 'succeeding', autoFirst: true, lossOfDown: false, deadBall: false },
+  // NFL 7-5-1: 5 yards; the ball is snapped, so the play runs and the defense may decline.
+  illegalFormation: { yards: 5, spot: 'previous', autoFirst: false, lossOfDown: false, deadBall: false },
+  // NFL 7-4-4: 5 yards from the line of scrimmage, enforced prior to the snap.
+  neutralZone: { yards: 5, spot: 'previous', autoFirst: false, lossOfDown: false, deadBall: true },
+};
+/** Play-by-play names. */
+export const FOUL_NAMES: Record<Foul, string> = {
+  falseStart: 'False start', offside: 'Offside', delay: 'Delay of game', holdingO: 'Offensive holding', holdingD: 'Defensive holding',
+  dpi: 'Defensive pass interference', opi: 'Offensive pass interference', illegalContact: 'Illegal contact', roughing: 'Roughing the passer',
+  faceMask: 'Face mask', blockInBack: 'Block in the back', illegalMotion: 'Illegal motion', illegalShift: 'Illegal shift',
+  unnecessaryRoughness: 'Unnecessary roughness', illegalFormation: 'Illegal formation', neutralZone: 'Neutral zone infraction',
 };
 
 /** How much more often a player fouls than an average one: discipline 60 → 1×, 30 → 1.75×, 80 → 0.5×. */
@@ -52,14 +66,18 @@ export function foulCheck(w: World, foul: Foul, a: Actor, base: number, inputs: 
   return true;
 }
 
-/** Fouls before the snap (false start, offside, delay of game), at most one; the play is not run after a dead-ball foul. */
+/** Pre-snap base rates per player per snap (× foulScale): illegal formation (offense, awareness) and neutral zone (defense, discipline). */
+export const FORMATION_BASE = 0.0003, NEUTRAL_ZONE_BASE = 0.0002;
+/** Fouls before the snap (false start, illegal formation, neutral zone, offside, delay of game), at most one; the play is not run after a dead-ball foul. */
 export function preSnapFouls(rng: Rng, offense: Actor[], defense: Actor[], ctx: RatingCtx & { crowd?: number; tempo?: boolean; losX: number }): Flag | null {
   const flag = (foul: Foul, a: Actor): Flag => ({ foul, side: a.side, player: a.id, t: 0, spotX: ctx.losX });
   for (const a of offense) {
     const calm = (effective(a, 'discipline', ctx) + effective(a, 'composure', ctx)) / 2;
-    if (rng.chance(0.0011 * foulScale(calm) * (1 + 0.8 * (ctx.crowd ?? 0)))) return flag('falseStart', a);
+    if (rng.chance(0.0012 * foulScale(calm) * (1 + 0.8 * (ctx.crowd ?? 0)))) return flag('falseStart', a);
   }
-  for (const a of defense) if (rng.chance(0.0007 * foulScale(effective(a, 'discipline', ctx)))) return flag('offside', a);
+  for (const a of offense) if (rng.chance(FORMATION_BASE * foulScale(effective(a, 'awareness', ctx)))) return flag('illegalFormation', a);
+  for (const a of defense) if (rng.chance(NEUTRAL_ZONE_BASE * foulScale(effective(a, 'discipline', ctx)))) return flag('neutralZone', a);
+  for (const a of defense) if (rng.chance(0.00045 * foulScale(effective(a, 'discipline', ctx)))) return flag('offside', a);
   const qb = offense.find(a => a.slot === 'QB');
   if (qb && rng.chance(0.003 * foulScale(effective(qb, 'awareness', ctx)) * (1 + (ctx.crowd ?? 0)) * (ctx.tempo ? 2 : 1))) return flag('delay', qb);
   return null;

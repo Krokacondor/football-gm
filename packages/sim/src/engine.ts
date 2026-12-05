@@ -68,8 +68,8 @@ export function stepWorld(w: World): void {
   for (const a of w.actors) { const h = w.hist.get(a.id) ?? []; h.push({ x: a.x, y: a.y, vx: a.vx, vy: a.vy }); if (h.length > 60) h.shift(); w.hist.set(a.id, h); }
   if (w.dead) {
     const k = Math.exp(-2.6 * DT), out = Math.exp(-8 * DT);
-    // After the whistle everyone eases up; anyone past the sideline pulls up hard.
-    for (const a of w.actors) { const m = Math.abs(a.y) > HALF_WIDTH ? out : k; a.vx *= m; a.vy *= m; integrate(a); }
+    // After the whistle everyone eases up; anyone past the sideline pulls up hard; a tackled runner and his tacklers lie where they fell.
+    for (const a of w.actors) { if (a.mem.down) { a.vx = 0; a.vy = 0; } const m = Math.abs(a.y) > HALF_WIDTH ? out : k; a.vx *= m; a.vy *= m; integrate(a); }
     if (w.ball.holder) { w.ball.x = w.ball.holder.x + 0.35; w.ball.y = w.ball.holder.y + 0.2; }
     else { w.ball.flight = undefined; w.ball.z = Math.max(0.1, w.ball.z - 4 * DT); }
     w.t += DT; return;

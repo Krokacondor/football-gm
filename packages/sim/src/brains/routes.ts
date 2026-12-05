@@ -6,6 +6,9 @@ import { HALF_WIDTH } from '../constants.js';
 import type { Brain, World } from '../engine.js';
 import { routePath } from '../playbook/routes.js';
 import { foulCheck } from '../game/penalties.js';
+
+/** Coverage fouls when a man defender is beaten at the break (× foulScale): defensive holding before / after the throw, and illegal contact. */
+export const HOLD_D_BASE = 0.27, HOLD_D_LATE = 0.08, CONTACT_BASE = 0.12;
 import { effective } from '../ratings.js';
 import type { CoverAssignment } from '../rules/coverage.js';
 import { convoy } from './carrier.js';
@@ -78,10 +81,11 @@ export const routeRunner: Brain = (self, w) => {
         def.mem.foolUntil = w.t + 0.9; def.mem.foolBy = o.foolSeconds;
         w.log.add({ kind: 'routeBreak', actors: [self.id, def.id], inputs: { margin: Math.round(o.margin) }, margin: o.margin, ok: o.margin > 0,
           outcome: o.margin > 12 ? 'creates clean separation' : o.margin > 0 ? 'gains half a step' : 'stays in phase' });
-        // A man defender beaten at the break downfield grabs: illegal contact before the throw, holding after it.
+        // A man defender beaten at the break downfield grabs: holding (or, short of a grab, illegal contact) before the throw; holding after it.
         if (manTags[0] === 'manCoverage' && o.margin >= 10 && self.x > 5) {
-          const thrown = w.events.some(e => e.kind === 'throw');
-          foulCheck(w, thrown ? 'holdingD' : 'illegalContact', def, 0.08, { margin: Math.round(o.margin) });
+          const thrown = w.events.some(e => e.kind === 'throw'), inputs = { margin: Math.round(o.margin) };
+          if (thrown) foulCheck(w, 'holdingD', def, HOLD_D_LATE, inputs);
+          else if (!foulCheck(w, 'holdingD', def, HOLD_D_BASE, inputs)) foulCheck(w, 'illegalContact', def, CONTACT_BASE, inputs);
         }
       }
     }

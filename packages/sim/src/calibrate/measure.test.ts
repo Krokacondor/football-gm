@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { GameRecord, GamePlayRecord } from '../game/game.js';
-import { grade, measureGame, summarize } from './measure.js';
+import { foulRows, grade, measureGame, summarize } from './measure.js';
 import { DISTRIBUTIONS, LEADERS, TARGETS } from './targets.js';
 
 // Minimal records: only the fields measureGame reads.
@@ -82,4 +82,13 @@ test('every target carries its NFL value inside its band', () => {
     expect(t.nfl.y2025, t.id).toBeGreaterThanOrEqual(t.band[0]);
     expect(t.nfl.y2025, t.id).toBeLessThanOrEqual(t.band[1]);
   }
+});
+
+test('each foul is graded within half of its NFL rate, scaled by the share of flags accepted', () => {
+  const rows = foulRows({ penaltiesByFoul: { holdingO: 1.0, dpi: 0.1 }, acceptanceShare: 80 }, { holdingO: 1.24, dpi: 0.51, neutralZone: 0.14 });
+  const by = Object.fromEntries(rows.map(r => [r.id, r]));
+  expect(by['foul.holdingO'].band[0]).toBeCloseTo(0.496, 3); expect(by['foul.holdingO'].band[1]).toBeCloseTo(1.488, 3);
+  expect(by['foul.holdingO'].pass).toBe(true);
+  expect(by['foul.dpi'].pass).toBe(false);
+  expect(by['foul.neutralZone'].value).toBe(0); expect(by['foul.neutralZone'].pass).toBe(false);
 });

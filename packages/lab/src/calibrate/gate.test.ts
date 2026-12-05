@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { beforeAll, describe, expect, test } from 'vitest';
-import type { GradeRow } from '@fgm/sim';
+import { NFL_FOULS_PER_TEAM, type GradeRow } from '@fgm/sim';
 import { formatReport, gradeRun } from './report.js';
 import { gamesToRun, planUnits, runCalibration, weeksPerUnit, type CalResult } from './runner.js';
 import { backupQbCheck } from './sensitivity.js';
@@ -13,7 +13,7 @@ export const AREAS: Record<string, string[]> = {
   protection: ['sackPerDropback', 'scramblePerDropback'],
   run: ['ypc', 'stuffRate', 'runs20', 'fumblesLost'],
   pass: ['compPct', 'ypa', 'intPct', 'passes20', 'shareWR', 'shareTE', 'shareRB'],
-  penalties: ['penalties'],
+  penalties: ['penalties', ...Object.keys(NFL_FOULS_PER_TEAM).map(k => `foul.${k}`)],
   flow: ['sacks', 'plays', 'drives', 'thirdDown', 'thirdDistance', 'fourthTries', 'fourthLong', 'points'],
   kicking: ['fgPct', 'fga', 'fg40', 'fg50', 'krFumble'],
   spread: ['homeWin', 'totalMedian', 'totalsUnder30', 'totals60', 'marginMedian', 'blowouts', 'oneScore', 'overtime',
@@ -47,4 +47,5 @@ describe.runIf(!!process.env.FGM_CAL)('calibration gate', () => {
       expect(c.drop).toBeGreaterThanOrEqual(2); expect(c.drop).toBeLessThanOrEqual(10); expect(c.points).toBeGreaterThanOrEqual(13);
     }, 3_600_000);
   });
+  describe('penalties', () => { test('accepted penalties per team, and each foul against its NFL rate, in band', () => checkArea('penalties')); });
 });

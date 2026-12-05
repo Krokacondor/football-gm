@@ -30,8 +30,9 @@ test('offsetting fouls replay the down; a foul on a big gain is declined', () =>
   expect(chooseAcceptance(coach(), 'home', o, createRng(1))).toBe('decline');
 });
 test('fouls are rare checks and rise as discipline falls', async () => {
-  const rate = async (d: number) => frac(await sims(600, s => runOn(LIBRARY, 'gun-dbl/curl-flat', 'nickel-425/c1', s, { tweak: t => setAll(t, 'discipline', d), tweakDefense: t => setAll(t, 'discipline', d) })), r => r.flags.length > 0);
-  expect(await rate(80)).toBeLessThan(await rate(30)); expect(await rate(60)).toBeLessThan(0.12);
+  const rate = async (d: number, def = 'nickel-425/c1') => frac(await sims(600, s => runOn(LIBRARY, 'gun-dbl/curl-flat', def, s, { tweak: t => setAll(t, 'discipline', d), tweakDefense: t => setAll(t, 'discipline', d) })), r => r.flags.length > 0);
+  // Plan E task 7: man coverage beaten at the break draws holding and illegal contact, so cover 1 flags more than zone; the league rates are pinned by the gate.
+  expect(await rate(80)).toBeLessThan(await rate(30)); expect(await rate(60)).toBeLessThan(0.25); expect(await rate(60, '43-over/c3')).toBeLessThan(0.12);
 });
 test('every flag is logged as a penalty check naming the player', () => {
   for (const r of range(300).map(s => runOn(LIBRARY, 'gun-dbl/curl-flat', 'nickel-425/c1', s)).filter(r => r.flags.length))
@@ -87,4 +88,35 @@ describe('crowd noise', () => {
     for (let n = 0; n < 200000; n++) if (preSnapFouls(rng, off, [], { tags: [], crowd, losX: 30 })?.foul === foul) k++; return k; };
   test('crowd noise raises false starts', () => { const r = rate(1, 'falseStart') / rate(0, 'falseStart'); expect(r).toBeGreaterThanOrEqual(1.5); expect(r).toBeLessThanOrEqual(2.1); });
   test('crowd noise raises delay of game', () => { const r = rate(1, 'delay') / rate(0, 'delay'); expect(r).toBeGreaterThanOrEqual(1.7); expect(r).toBeLessThanOrEqual(2.3); });
+});
+
+// Plan E Task 7: three new fouls (NFL 12-2-8, 7-5-1, 7-4-4).
+test('unnecessary roughness by the defense: 15 yards and a first down', () => {
+  // 12-2-8: loss of 15 yards; by the defense also an automatic first down. After the play: enforced from where the run ended.
+  expect(enforce(scrimmageAt(30, 3, 8), gain(4), [flag('unnecessaryRoughness', 'D')]).accept).toMatchObject({ spot: 49, down: 1, distance: 10 });
+  expect(enforce(scrimmageAt(30, 2, 8), gain(4), [flag('unnecessaryRoughness', 'O')]).accept).toMatchObject({ spot: 19, down: 2, distance: 19 });
+});
+test('illegal formation is a 5-yard pre-snap foul on the offense', () => {
+  // 7-5-1: loss of five yards; the ball is snapped, so the play runs and the defense may decline.
+  const o = enforce(scrimmageAt(40, 2, 6), gain(12), [flag('illegalFormation', 'O')]);
+  expect(o.accept).toMatchObject({ spot: 35, down: 2, distance: 11 }); expect(o.decline).toMatchObject({ spot: 52, down: 1 });
+  const T = L.teams[0], off = [...offenseLineup(T, '11', new Map()).entries()].map(([slot, p]) => makeActor(p, 'O', slot, 0, 0, 0));
+  const rng = createRng(3); let k = 0;
+  for (let n = 0; n < 50000; n++) { const f = preSnapFouls(rng, off, [], { tags: [], losX: 30 }); if (f?.foul === 'illegalFormation') { k++; expect(f.side).toBe('O'); } }
+  expect(k).toBeGreaterThan(20);
+});
+test('neutral zone infraction is a 5-yard dead-ball foul on the defense', () => {
+  // 7-4-4: loss of five yards from the line of scrimmage, enforced prior to the snap.
+  expect(deadBallFoul(scrimmageAt(40, 2, 6), flag('neutralZone', 'D')).state).toMatchObject({ spot: 45, down: 2, distance: 1 });
+  expect(enforce(scrimmageAt(40, 3, 4), gain(0), [flag('neutralZone', 'D')]).accept).toMatchObject({ spot: 45, down: 1, distance: 10 });
+  const T = L.teams[1], def = T.players.filter(p => Object.values(T.depth.defense).some(ids => ids[0] === p.id)).map(p => makeActor(p, 'D', p.position, 0, 0, 0));
+  const rng = createRng(4); let k = 0;
+  for (let n = 0; n < 50000; n++) { const f = preSnapFouls(rng, [], def, { tags: [], losX: 30 }); if (f?.foul === 'neutralZone') { k++; expect(f.side).toBe('D'); } }
+  expect(k).toBeGreaterThan(20);
+});
+test('hits after the whistle draw unnecessary roughness, flagged at the whistle', async () => {
+  const rs = await sims(1500, s => runOn(LIBRARY, 'gun-trips/iz', '43-over/c3', s, { tweakDefense: t => setAll(t, 'discipline', 20) }));
+  const ur = rs.flatMap(r => r.flags.filter(f => f.foul === 'unnecessaryRoughness').map(f => ({ f, r })));
+  expect(ur.length).toBeGreaterThan(3);
+  for (const { f, r } of ur) expect(f.t).toBeGreaterThanOrEqual(r.deadAt - 0.05);
 });

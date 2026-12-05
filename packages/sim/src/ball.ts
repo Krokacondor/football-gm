@@ -11,7 +11,7 @@ import { effective, type RatingCtx, type Wind } from './ratings.js';
 export const ballSpeed = (qb: Actor, ctx: RatingCtx) => 17 + effective(qb, 'armStrength', ctx) * 0.06;
 
 /** Scatter (plan E): yd per yd of distance, scaled by accuracy so a 10-point accuracy gap moves placement clearly. */
-export const SCATTER_SLOPE = 0.0205, SCATTER_ACC_BASE = 3.6, SCATTER_ACC_SLOPE = 3.5;
+export const SCATTER_SLOPE = 0.0205, SCATTER_ACC_BASE = 3.8, SCATTER_ACC_SLOPE = 3.75;
 /** Where a throw lands relative to the aim point. Accuracy rating by depth; pressure multiplies the scatter. */
 export function throwScatter(rng: Rng, qb: Actor, distance: number, hurried: number, tags: readonly SituationTag[], onRun = false, wind?: Wind): { dx: number; dy: number } {
   const key = distance < 10 ? 'shortAccuracy' : distance < 20 ? 'mediumAccuracy' : 'deepAccuracy';
@@ -59,7 +59,7 @@ export function resolveCatch(w: World): void {
   if (contested && !pick) {
     // Pass interference: the defender was on the receiver well before the ball arrived (≥0.15 s), or the receiver pushed off.
     const pd = past(w, near!.d, 0.3), pr = past(w, rec, 0.3), early = Math.hypot(pd.x - pr.x, pd.y - pr.y) < 1.5;
-    if (early) foulCheck(w, 'dpi', near!.d, 0.2, { defender: Math.round(near!.L * 10) / 10 });
+    if (early) foulCheck(w, 'dpi', near!.d, 0.5, { defender: Math.round(near!.L * 10) / 10 });
     else if (caught) foulCheck(w, 'opi', rec, 0.03, { defender: Math.round(near!.L * 10) / 10 });
   }
   w.log.add({ kind: 'catch', actors: contested ? [rec.id, near!.d.id] : [rec.id], inputs: { reach: Math.round(recDist * 10) / 10, defender: Math.round((near?.L ?? 99) * 10) / 10 },

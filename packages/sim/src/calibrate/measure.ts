@@ -1,7 +1,7 @@
 import type { Position } from '@fgm/core';
 import type { GamePlayRecord, GameRecord } from '../game/game.js';
 import type { Side } from '../game/state.js';
-import { DISTRIBUTIONS, TARGETS, type DistributionId, type Target, type TargetId } from './targets.js';
+import { DISTRIBUTIONS, NFL_FOULS_PER_TEAM, TARGETS, type DistributionId, type Target, type TargetId } from './targets.js';
 
 /**
  * Calibration measures (spec §13), defined as nflverse defines them so the numbers compare:
@@ -16,7 +16,7 @@ export interface TeamGameLine {
   scrambles: number; throwaways: number; carries: number; designedRuns: number; rushYards: number; stuffs: number; runs20: number; passes20: number; fumblesLost: number;
   thirdDowns: number; thirdConverted: number; thirdDistances: number[]; fourthTries: number; fourthByDistance: Record<DistanceBand, number>;
   fga: number; fgm: number; fgByBand: Record<FgBand, { att: number; made: number }>; pats: number; patsMade: number;
-  penalties: number; penaltiesByFoul: Record<string, number>; timeToThrowSum: number; throws: number; sackTimeSum: number;
+  penalties: number; penaltiesByFoul: Record<string, number>; flagsByFoul: Record<string, number>; timeToThrowSum: number; throws: number; sackTimeSum: number;
   targetsByPosition: Record<string, number>; kickReturns: number; kickReturnFumblesLost: number; punts: number; puntNetSum: number; puntNets: number;
 }
 export interface PlayerSeasonLine {
@@ -38,7 +38,7 @@ const emptyLine = (side: Side, g: GameRecord): TeamGameLine => ({
   carries: 0, designedRuns: 0, rushYards: 0, stuffs: 0, runs20: 0, passes20: 0, fumblesLost: 0, thirdDowns: 0, thirdConverted: 0, thirdDistances: [],
   fourthTries: 0, fourthByDistance: { '1': 0, '2-3': 0, '4-6': 0, '7+': 0 }, fga: 0, fgm: 0,
   fgByBand: { '<30': { att: 0, made: 0 }, '30-39': { att: 0, made: 0 }, '40-49': { att: 0, made: 0 }, '50+': { att: 0, made: 0 } }, pats: 0, patsMade: 0,
-  penalties: 0, penaltiesByFoul: {}, timeToThrowSum: 0, throws: 0, sackTimeSum: 0, targetsByPosition: {},
+  penalties: 0, penaltiesByFoul: {}, flagsByFoul: {}, timeToThrowSum: 0, throws: 0, sackTimeSum: 0, targetsByPosition: {},
   kickReturns: 0, kickReturnFumblesLost: 0, punts: 0, puntNetSum: 0, puntNets: 0,
 });
 
@@ -59,6 +59,7 @@ export function measureGame(g: GameRecord): GameMeasure {
   g.plays.forEach((p, i) => {
     if ((p.quarter ?? 0) > 4) overtime = true;
     for (const a of p.actors) posOf.set(a.playerId, { pos: a.pos, side: a.side });
+    for (const f of p.flags ?? []) { const l = L[f.side]; l.flagsByFoul[f.foul] = (l.flagsByFoul[f.foul] ?? 0) + 1; }
     for (const f of p.flags ?? []) if (f.accepted) { const l = L[f.side]; l.penalties++; l.penaltiesByFoul[f.foul] = (l.penaltiesByFoul[f.foul] ?? 0) + 1; }
     const off = L[p.offense], def = L[other(p.offense)], ev = p.events.map(e => e.kind), at = (k: string) => p.events.find(e => e.kind === k);
     const actorAt = (k: string) => { const e = at(k); return e?.actor !== undefined ? p.actors[e.actor] : undefined; };
@@ -138,7 +139,8 @@ export function summarize(ms: readonly GameMeasure[]): CalibrationSummary {
   const decided = ms.filter(m => m.lines[0].points !== m.lines[1].points), homeWins = decided.filter(m => m.lines.find(l => l.home)!.points > m.lines.find(l => !l.home)!.points);
   const targets = S(l => sum(Object.values(l.targetsByPosition), x => x)), share = (pos: string) => pct(S(l => l.targetsByPosition[pos] ?? 0), targets);
   const band = (b: FgBand) => pct(S(l => l.fgByBand[b].made), S(l => l.fgByBand[b].att));
-  const fouls: Record<string, number> = {}; for (const l of lines) for (const [k, v] of Object.entries(l.penaltiesByFoul)) fouls[k] = (fouls[k] ?? 0) + v / n;
+  const perFoul = (pick: (l: TeamGameLine) => Record<string, number>) => { const o: Record<string, number> = {}; for (const l of lines) for (const [k, v] of Object.entries(pick(l))) o[k] = (o[k] ?? 0) + v / n; return o; };
+  const fouls = perFoul(l => l.penaltiesByFoul), flagged = perFoul(l => l.flagsByFoul);
   return {
     games: ms.length,
     perTeam: {
@@ -163,7 +165,8 @@ export function summarize(ms: readonly GameMeasure[]): CalibrationSummary {
       puntNet: S(l => l.puntNetSum) / Math.max(1, S(l => l.puntNets)), puntsPerTeam: per(l => l.punts), kickReturnsPerTeam: per(l => l.kickReturns),
       fourthByDistance: Object.fromEntries((['1', '2-3', '4-6', '7+'] as DistanceBand[]).map(b => [b, per(l => l.fourthByDistance[b])])),
       fgByBand: Object.fromEntries((['<30', '30-39', '40-49', '50+'] as FgBand[]).map(b => [b, band(b)])),
-      penaltiesByFoul: fouls,
+      penaltiesByFoul: fouls, flagsByFoul: flagged,
+      acceptanceShare: pct(sum(Object.values(fouls), x => x), sum(Object.values(flagged), x => x)),
     },
   };
 }
@@ -173,4 +176,12 @@ const row = (t: Target, value: number): GradeRow => ({ id: t.id, label: t.label,
 /** Every target and distribution, with its value and whether it falls inside the band. */
 export function grade(s: CalibrationSummary): GradeRow[] {
   return [...TARGETS.map(t => row(t, s.perTeam[t.id])), ...DISTRIBUTIONS.map(t => row(t, s.distributions[t.id]))];
+}
+
+/** Per-foul check (plan E task 7): accepted per team within ±50% of the NFL all-flags rate scaled by the share of flags the sim accepts. */
+export function foulRows(d: { penaltiesByFoul: Record<string, number>; acceptanceShare: number }, nfl: Readonly<Record<string, number>> = NFL_FOULS_PER_TEAM): GradeRow[] {
+  return Object.entries(nfl).map(([k, rate]) => {
+    const t = (rate * d.acceptanceShare) / 100, value = d.penaltiesByFoul[k] ?? 0, band: [number, number] = [0.5 * t, 1.5 * t];
+    return { id: `foul.${k}`, label: `${k} accepted per team`, value, band, pass: value >= band[0] && value <= band[1] };
+  });
 }

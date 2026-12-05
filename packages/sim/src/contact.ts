@@ -105,7 +105,7 @@ export function attemptTackles(w: World): void {
       c.mem.wrap = w.t; c.mem.fp = c.x; c.mem.tackler = d.id; d.mem.wrapping = c.id;
       if (!sack) { const wp = wrapPhysics(c, d, ctx), hit = wrapImpact(c, d, ctx); c.mem.wrapDecay = wp.decay; c.mem.wrapDrive = wp.drive; c.mem.wrapDown = wp.down; c.vx = hit.vx; c.vy = hit.vy; }
       // From behind, a hand can catch the face mask.
-      if ((d.x - c.x) * c.vx + (d.y - c.y) * c.vy < 0) foulCheck(w, 'faceMask', d, 0.01);
+      if ((d.x - c.x) * c.vx + (d.y - c.y) * c.vy < 0) foulCheck(w, 'faceMask', d, 0.004);
       if (sack) { w.carrier = c; c.mem.since = w.t; c.mem.sacked = true; }
       w.events.push({ t: w.t, kind: sack ? 'sack' : 'tackle', actor: d.id });
       if (!sack && w.rng.chance(fumbleChance(c, ctx))) {
@@ -124,7 +124,27 @@ function lateHits(w: World): void {
   if (!thr || w.t - thr.t > 0.4) return;
   const qb = w.byId.get('O:QB');
   if (!qb) return;
-  for (const d of w.actors) if (d.side === 'D' && !d.mem.lateHit && Math.hypot(d.x - qb.x, d.y - qb.y) < 1.0) { d.mem.lateHit = true; foulCheck(w, 'roughing', d, 0.03); }
+  for (const d of w.actors) if (d.side === 'D' && !d.mem.lateHit && Math.hypot(d.x - qb.x, d.y - qb.y) < 1.0) { d.mem.lateHit = true; foulCheck(w, 'roughing', d, 0.15); }
+}
+
+/** Unnecessary roughness base rates (× foulScale): a defender still closing on the ball carrier as the whistle blows, after a tackle or out of bounds. */
+export const UR_TACKLE = 0.012, UR_SIDELINE = 0.03, UR_RANGE = 1.5;
+/** NFL 12-2-8: a late hit as the play dies. Only defenders who are not the tackler and are still running at the carrier can draw it. */
+function lateWhistle(w: World, c: Actor, base: number): void {
+  if (c.side !== 'O') return;
+  for (const d of w.actors) {
+    if (d.side !== 'D' || d.mem.wrapping) continue;
+    const dx = c.x - d.x, dy = c.y - d.y, r = Math.hypot(dx, dy);
+    if (r > UR_RANGE || r < 1e-6) continue;
+    const closing = (d.vx * dx + d.vy * dy) / r;
+    if (closing > 2) foulCheck(w, 'unnecessaryRoughness', d, base, { closing });
+  }
+}
+
+/** The carrier is down: he and the tacklers wrapped on him stop where they fall, so the replay shows the spot. */
+function downAt(w: World, c: Actor): void {
+  c.mem.down = true;
+  for (const d of w.actors) if (d.mem.wrapping === c.id) d.mem.down = true;
 }
 
 /** Tacklers ride the carrier; the carrier goes down after the wrap (0.42 s for a sack, else wrapPhysics' time); also sidelines, goal line and the play-length cap. */
@@ -140,8 +160,8 @@ export function whistleSystem(w: World): void {
     // Forward progress (NFL 3-12-1): the furthest point of his advance once he is wrapped, whatever happens to him after.
     if (c.mem.fp !== undefined) c.mem.fp = c.side === 'O' ? Math.max(c.mem.fp as number, c.x) : Math.min(c.mem.fp as number, c.x);
     const turnover = (w.shared.turnoverKind as 'interception' | 'fumble' | undefined) ?? 'fumble';
-    if (c.mem.wrap !== undefined && w.t - (c.mem.wrap as number) > ((c.mem.wrapDown as number | undefined) ?? 0.42)) { endPlay(w, c.side === 'D' ? turnover : c.mem.sacked ? 'sack' : 'tackle'); return; }
-    if (Math.abs(c.y) > HALF_WIDTH) { endPlay(w, c.side === 'D' ? turnover : 'outOfBounds'); return; }
+    if (c.mem.wrap !== undefined && w.t - (c.mem.wrap as number) > ((c.mem.wrapDown as number | undefined) ?? 0.42)) { lateWhistle(w, c, UR_TACKLE); downAt(w, c); endPlay(w, c.side === 'D' ? turnover : c.mem.sacked ? 'sack' : 'tackle'); return; }
+    if (Math.abs(c.y) > HALF_WIDTH) { lateWhistle(w, c, UR_SIDELINE); endPlay(w, c.side === 'D' ? turnover : 'outOfBounds'); return; }
     if (c.side === 'O' && c.x >= goalX) { endPlay(w, 'touchdown'); return; }
     if (c.side === 'D' && c.x <= ownGoal) { endPlay(w, 'touchdown'); return; }
     if (c.side === 'O' && c.x < ownGoal - 10) { endPlay(w, 'outOfBounds'); return; }   // out the back of his own end zone: a safety

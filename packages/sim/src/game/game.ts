@@ -24,7 +24,7 @@ import { specialistFor } from '../special/units.js';
 import { FIRE_DRILL, fourthDown, garbageTime, intentionalSafety, kickoffChoice, lastSecondFieldGoal, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput, type Tempo } from './decide.js';
 import { isNeutral, leanShift, type Lean } from './lean.js';
 import { gapSeconds, type GapKind, MATCHUP_SECONDS } from './pace.js';
-import { chooseAcceptance, deadBallFoul, enforce, kickFoulSpot, PENALTIES, preSnapFouls, type Flag } from './penalties.js';
+import { chooseAcceptance, deadBallFoul, enforce, FOUL_NAMES, kickFoulSpot, PENALTIES, preSnapFouls, type Flag } from './penalties.js';
 import { RULES } from './rules.js';
 import { applyScrimmage, applyTry, blockedKickKept, endOfPlay, kickingTeamRecovers, otCheck, returnTouchdown, safetyScored, startPossession, twoPointSituation, type DownFouls, type DownOutcome } from './score.js';
 import { addExtras, adjust, benchFor, extrasFor, type Hypothesis, type Obs } from './adjust.js';
@@ -192,7 +192,7 @@ export function simulateGame(o: GameOptions): GameRecord {
   const kickFlags = (r: SpecialResult, kicking: Side, receiving: Side, before: GameState, endRecv: number | null) => {
     const side = (f: Flag): Side => (f.side === 'O' ? kicking : receiving);
     if (!r.flags.length) return { flags: [] as GamePlayRecord['flags'], note: '', accepted: false, kf: null as ReturnType<typeof kickFoulSpot> | null };
-    if (endRecv === null) return { flags: r.flags.map(f => ({ foul: f.foul, side: side(f), player: f.player, accepted: false })), note: ` Flag: ${r.flags.map(f => f.foul).join(', ')} (no effect).`, accepted: false, kf: null };
+    if (endRecv === null) return { flags: r.flags.map(f => ({ foul: f.foul, side: side(f), player: f.player, accepted: false })), note: ` Flag: ${r.flags.map(f => FOUL_NAMES[f.foul]).join(', ')} (no effect).`, accepted: false, kf: null };
     const kf = kickFoulSpot(endRecv, r.flags);
     let accepted = true;
     if (kf === 'replay') s = { ...before };
@@ -203,7 +203,7 @@ export function simulateGame(o: GameOptions): GameRecord {
       if (accepted) { s = accept; const by = other(offended); box[by].penalties++; }
     }
     const what = kf === 'replay' ? 'offsetting, kick again' : accepted ? 'accepted' : 'declined';
-    return { flags: r.flags.map(f => ({ foul: f.foul, side: side(f), player: f.player, accepted })), note: ` Flag: ${r.flags.map(f => f.foul).join(', ')} (${what}).`, accepted, kf };
+    return { flags: r.flags.map(f => ({ foul: f.foul, side: side(f), player: f.player, accepted })), note: ` Flag: ${r.flags.map(f => FOUL_NAMES[f.foul]).join(', ')} (${what}).`, accepted, kf };
   };
 
   /** Resolve a kickoff or punt result into the game state and a record. */
@@ -421,13 +421,13 @@ export function simulateGame(o: GameOptions): GameRecord {
     if (pre && PENALTIES[pre.foul].deadBall) {
       const db = deadBallFoul(s, pre);
       s = db.state;
-      const name = pre.foul === 'falseStart' ? 'False start' : 'Delay of game';
+      const name = FOUL_NAMES[pre.foul], by = flagSide(pre), yds = Math.abs(before.spot - s.spot);
       const extra = db.runoff ? ' and a 10-second runoff' : db.timeoutUsed ? `; ${teamName(off)} use a timeout to avoid the 10-second runoff` : '';
       push({ index: 0, kind: 'marker', startT: 0, duration: 0, t0: 0, offense: off, down: before.down, distance: before.distance, losX: absX(off, losX), firstDownX: absX(off, Math.min(100, losX + before.distance)),
         offenseCall: { id: oc.play.id, name: oc.play.name }, defenseCall: { id: '', name: '' }, actors: [], hz: HZ, frames: [], events: [], checks: [], result: 'tackle', yards: 0,
-        summary: `${name}, ${teamName(off)}: ${before.spot - s.spot} yards${extra}.`, scoreBefore: { ...s.score }, scoreAfter: { ...s.score }, drive, gap: { kind: 'huddle', seconds: 1.5 } },
+        summary: `${name}, ${teamName(by)}: ${yds} yards${extra}.`, scoreBefore: { ...s.score }, scoreAfter: { ...s.score }, drive, gap: { kind: 'huddle', seconds: 1.5 } },
       { phase: 'scrimmage', before, gap: 'huddle', flags: [{ foul: pre.foul, side: flagSide(pre), player: pre.player, accepted: true }] });
-      box[off].penalties++; box[off].penaltyYards += before.spot - s.spot;
+      box[by].penalties++; box[by].penaltyYards += yds;
       if (db.runoff) tick(db.runoff);
       return;
     }
@@ -502,7 +502,7 @@ export function simulateGame(o: GameOptions): GameRecord {
     const audibleText = presnap.audible ? `Audible: ${names.get(r.actors.find(a => a.id === 'O:QB')!.playerId)} checks from ${presnap.audible.from} to ${presnap.audible.to}. ` : '';
     const alertBy = presnap.defense?.alert ? r.actors.find(a => a.id === presnap.defense!.alert!.player) : undefined;
     const defText = (defCheck ? `Defensive check: ${defCheck.from} to ${defCheck.to}. ` : '') + (alertBy ? `${names.get(alertBy.playerId)} alerts ${alertKind}. ` : '');
-    const summary = `${ordinal(before.down)} & ${before.distance} at ${spotText(losX)}: ${audibleText}${defText}${describe(r, names, play.name)}${flags.length ? ` Flag: ${flags.map(f => f.foul).join(', ')} (${accepted ? 'accepted' : 'declined'}).` : ''}`;
+    const summary = `${ordinal(before.down)} & ${before.distance} at ${spotText(losX)}: ${audibleText}${defText}${describe(r, names, play.name)}${flags.length ? ` Flag: ${flags.map(f => FOUL_NAMES[f.foul]).join(', ')} (${accepted ? 'accepted' : 'declined'}).` : ''}`;
     const rec = encode(r, off, losX, summary);
     rec.offenseCall = { id: play.id, name: play.name }; rec.defenseCall = { id: call.id, name: call.name };
     rec.presnap = { ...(presnap.motion ? { motion: r.actors.findIndex(a => a.id === `O:${presnap.motion!.slot}`) } : {}), ...(presnap.shown ? { disguised: true } : {}), ...(presnap.protectionMiss ? { protectionMiss: true } : {}), ...(presnap.audible ? { audible: presnap.audible } : {}),

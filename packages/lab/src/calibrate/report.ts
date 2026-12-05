@@ -1,4 +1,4 @@
-import { ENGINE_VERSION, grade, LEADERS, NFL_FOULS_PER_TEAM, summarize, TARGETS, DISTRIBUTIONS, type GameMeasure, type GradeRow, type LeaderId, type PlayerSeasonLine } from '@fgm/sim';
+import { ENGINE_VERSION, foulRows, grade, LEADERS, NFL_FOULS_PER_TEAM, summarize, TARGETS, DISTRIBUTIONS, type GameMeasure, type GradeRow, type LeaderId, type PlayerSeasonLine } from '@fgm/sim';
 import type { CalResult } from './runner.js';
 import type { UnitResult } from './worker.js';
 
@@ -65,7 +65,8 @@ export function conditionSplits(ms: readonly GameMeasure[]): Record<Condition, {
 
 /** Every graded row of a run: targets, distributions, season leaders and the strength-gap checks. */
 export function gradeRun(r: CalResult): GradeRow[] {
-  return [...grade(summarize(r.measures)), ...leaderRows(r.units), ...strengthRows(r.units).rows];
+  const s = summarize(r.measures);
+  return [...grade(s), ...foulRows(s.diagnostics as { penaltiesByFoul: Record<string, number>; acceptanceShare: number }), ...leaderRows(r.units), ...strengthRows(r.units).rows];
 }
 
 const f = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '–');
@@ -95,8 +96,8 @@ export function formatReport(r: CalResult, meta: ReportMeta): string {
     ...st.table.map(t => `| ${t.tercile} | ${t.gap} | ${t.games} | ${f(t.betterWins)} |`), '',
     '## Conditions', '| Condition | Games | Points/team | YPA | FG % |', '|---|---|---|---|---|',
     ...Object.entries(cond).map(([k, v]) => `| ${k} | ${v.games} | ${f(v.points)} | ${f(v.ypa, 2)} | ${f(v.fgPct)} |`), '',
-    '## Penalties per team (accepted, sim) vs NFL 2025 (all flags)', '| Foul | Sim | NFL |', '|---|---|---|',
-    ...foulNames.map(k => `| ${k} | ${f((s.diagnostics.penaltiesByFoul as Record<string, number>)[k] ?? 0, 2)} | ${NFL_FOULS_PER_TEAM[k]?.toFixed(2) ?? '–'} |`), '',
+    `## Penalties per team (accepted, sim) vs NFL 2025 (all flags); sim accepts ${f(s.diagnostics.acceptanceShare as number)}% of flags`, '| Foul | Sim accepted | Sim flagged | NFL |', '|---|---|---|---|',
+    ...foulNames.map(k => `| ${k} | ${f((s.diagnostics.penaltiesByFoul as Record<string, number>)[k] ?? 0, 2)} | ${f((s.diagnostics.flagsByFoul as Record<string, number>)[k] ?? 0, 2)} | ${NFL_FOULS_PER_TEAM[k]?.toFixed(2) ?? '–'} |`), '',
     '## Diagnostics', ...diag, `- 4th-down tries by distance per team: ${nested('fourthByDistance')}`, `- FG % by distance: ${nested('fgByBand')}`, '',
     '## Speed (simulation seconds per game, single thread inside a worker)', `p50 ${f(r.timing.p50, 2)} · p95 ${f(r.timing.p95, 2)} · max ${f(r.timing.max, 2)} over ${r.timing.games} games`,
     ...(meta.extra ? ['', meta.extra] : []), '',
