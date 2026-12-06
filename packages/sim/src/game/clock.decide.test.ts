@@ -83,7 +83,7 @@ test('no 59-yarder into a 30 mph wind', () => {
 test('a team trailing late leans hard to the pass; leading, tied or early it does not', () => {
   expect(chasePassShift(d({ q: 4, clock: 90, margin: -7 }).s, 'home')).toBeGreaterThanOrEqual(30);
   expect(chasePassShift(d({ q: 4, clock: 300, margin: -14 }).s, 'home')).toBeGreaterThan(0);
-  expect(chasePassShift(d({ q: 4, clock: 90, margin: 7 }).s, 'home')).toBe(0);
+  expect(chasePassShift(d({ q: 4, clock: 90, margin: 7 }).s, 'home')).toBeLessThanOrEqual(0);   // leading: the four-minute offense runs (task 10)
   expect(chasePassShift(d({ q: 4, clock: 90, margin: 0 }).s, 'home')).toBe(0);
   expect(chasePassShift(d({ q: 1, clock: 90, margin: -7 }).s, 'home')).toBe(0);
 });

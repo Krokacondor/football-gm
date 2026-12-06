@@ -178,8 +178,14 @@ export const BACK_EASE = 0.1;
 /** A back is ready this long after his release once he is within BACK_READY_X yd of the line (plan E task 8). */
 export const BACK_RELEASE = 0.4, BACK_READY_X = -4;
 const BACK_OUTLET = new Set(['checkdown', 'swing', 'flat', 'angle', 'arrow', 'sit']);
-export const throwNeed = (o: { x: number; lap: number; felt: boolean; heat: number; short: boolean; back: boolean }) =>
-  THROW_NEED_BASE + Math.max(0, o.x - 8) * THROW_NEED_DEPTH - o.lap * 0.3 - (o.felt ? 0.7 : 0) - (o.heat < 2.5 ? 0.4 : 0) + (o.short ? STICKS_NEED : 0) - (o.back ? BACK_EASE : 0);
+/**
+ * How much the QB trusts a receiver (plan E task 10): his hands and route running, 70 = neutral. Each point above 70 lowers the
+ * separation he needs by TRUST_SLOPE, so stars draw the targets (season leaders were 1,300-yd tight ends); backs keep BACK_EASE instead.
+ */
+export const TRUST_SLOPE = 0.045;
+export const receiverTrust = (r: Actor): number => (r.base.hands + r.base.routeRelease + r.base.shortRoutes + r.base.deepRoutes) / 4;
+export const throwNeed = (o: { x: number; lap: number; felt: boolean; heat: number; short: boolean; back: boolean; trust?: number }) =>
+  THROW_NEED_BASE - TRUST_SLOPE * ((o.trust ?? 70) - 70) + Math.max(0, o.x - 8) * THROW_NEED_DEPTH - o.lap * 0.3 - (o.felt ? 0.7 : 0) - (o.heat < 2.5 ? 0.4 : 0) + (o.short ? STICKS_NEED : 0) - (o.back ? BACK_EASE : 0);
 export const qbPass: Brain = (qb, w) => {
   if (w.ball.mode === 'snap') return;
   if (qb.mem.wrap !== undefined) { qb.mem.pendingTarget = undefined; return; }   // being sacked: no more decisions
@@ -260,7 +266,7 @@ export const qbPass: Brain = (qb, w) => {
   m.waits = 0;
   const e = evaluateThrow(w, qb, r), see = perceivedOpen(w.rng, e, qb, ctx, w.shared.noiseMul as number ?? 1), dist = Math.hypot(e.x - qb.x, e.y - qb.y);
   const toGain = w.shared.toGain as number | undefined, short = toGain !== undefined && lap === 0 && !m.felt && e.x < toGain - 0.5;
-  const need = throwNeed({ x: e.x, lap, felt: !!m.felt, heat, short, back });
+  const need = throwNeed({ x: e.x, lap, felt: !!m.felt, heat, short, back, trust: back ? undefined : receiverTrust(r) });
   const ok = ready && see > need && dist <= maxThrow(qb, ctx);
   w.log.add({ kind: 'read', actors: [qb.id, r.id], inputs: { seen: Math.round(Math.max(0, see) * 10) / 10, actual: Math.round(Math.max(0, e.open) * 10) / 10, need: Math.round(need * 10) / 10 },
     ok, outcome: !ready ? `${r.slot} not ready, moves on` : ok ? `sees ${r.slot} open, throws` : `${r.slot} covered, moves on` });

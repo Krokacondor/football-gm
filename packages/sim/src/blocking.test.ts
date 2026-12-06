@@ -130,3 +130,11 @@ test('on a draw every down lineman has a blocker', () => {
     for (const d of dl.slice(0, 5)) expect(a.some(b => b.target === d.slot && OL.includes(b.blocker)), `${is34 ? '34' : '43'} aim ${aim}: ${d.slot}`).toBe(true);
   }
 });
+
+// Plan E task 10: season sack leaders reached 26–33 (NFL band 14–24): an elite rusher's edge over a tackle grew without end.
+test('a pass rusher edge saturates: 95 against a 65 tackle wins little more often than 85', () => {
+  const r = createRng(9), ol = actorWith({ passBlockPower: 65, passBlockFinesse: 65, strength: 65 }, [], { pos: 'OT' }), dl = (v: number) => actorWith({ powerRush: v, finesseRush: v, strength: v }, [], { pos: 'EDGE', side: 'D' });
+  const m = (d: number) => mean(Array.from({ length: 4000 }, () => passBlockOutcome(r, ol, dl(d), false, []).margin));
+  expect(m(85) - m(95)).toBeLessThan(6.5);   // linear: 10
+  expect(m(65) - m(70)).toBeGreaterThan(4);
+});

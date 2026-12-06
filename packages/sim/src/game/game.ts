@@ -21,7 +21,7 @@ import { describe, weekOnePlans } from '../scrimmage.js';
 import { ST_LIBRARY, type SpecialPlay } from '../special/library.js';
 import { simulateSpecial, type SpecialResult } from '../special/play.js';
 import { specialistFor } from '../special/units.js';
-import { chasePassShift, FIRE_DRILL, fourthDown, garbageTime, intentionalSafety, kickoffChoice, lastSecondFieldGoal, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput, type Tempo } from './decide.js';
+import { chasePassShift, FIRE_DRILL, fourthDown, garbageTime, protectLead, intentionalSafety, kickoffChoice, lastSecondFieldGoal, snapSeconds, spikeOrKneel, tempo, timeoutCall, tryChoice, type DecideInput, type Tempo } from './decide.js';
 import { isNeutral, leanShift, type Lean } from './lean.js';
 import { gapSeconds, type GapKind, MATCHUP_SECONDS } from './pace.js';
 import { chooseAcceptance, deadBallFoul, enforce, FOUL_NAMES, kickFoulSpot, PENALTIES, preSnapFouls, type Flag } from './penalties.js';
@@ -415,7 +415,8 @@ export function simulateGame(o: GameOptions): GameRecord {
     const wp = winProbability(s, off), lean = o.lean?.[off] ?? null;
     const shift = (lean && isNeutral(sit, wp) ? leanShift(lean, coach(off, 'OC'), coach(off, 'HC')) : 0) + (garbageTime(s, off) ? -15 : 0);
     const oc = callOffensePlan(rng, coach(off, 'OC'), plans[off].offense, sit, lib, losY, shift, addExtras(addExtras(weatherExtras, extrasFor(hyps[off].offense).offense), { alwaysShift: chasePassShift(s, off) }));
-    const dc = callDefensePlan(rng, coach(def, 'DC'), plans[def].defense, sit, oc.play.personnel ?? '11', lib, extrasFor(hyps[def].defense).defense);
+    const dx = extrasFor(hyps[def].defense).defense, soft = protectLead(s, def);
+    const dc = callDefensePlan(rng, coach(def, 'DC'), plans[def].defense, sit, oc.play.personnel ?? '11', lib, { blitzShift: (dx.blitzShift ?? 0) + (soft.blitzShift ?? 0), manShift: (dx.manShift ?? 0) + (soft.manShift ?? 0), stopsBias: { ...dx.stopsBias, deep: (dx.stopsBias?.deep ?? 0) + (soft.stopsBias?.deep ?? 0) } });
     // Pre-snap fouls: a false start or delay kills the play; offside rides along with it.
     const lineup = (side: Side, pers: string) => [...offenseLineup(T[side], pers as never, fatigue, unavailable()).entries()].map(([slot, p]) => makeActor(p, 'O', slot, 0, 0, 0));
     const defActors = T[def].players.filter(p => Object.values(T[def].depth.defense).some(ids => ids[0] === p.id)).map(p => makeActor(p, 'D', p.position, 0, 0, 0));

@@ -32,3 +32,9 @@ test('rain lowers hands by 4 but not speed', () => {
   expect(effective(a, 'hands', { tags: ['rain'] })).toBe(66);
   expect(effective(a, 'speed', { tags: ['rain'] })).toBe(80);
 });
+// Plan E task 10: 'road' marks the visiting offense; the home defenders on the same snap are not on the road.
+test('the road tag and road traits touch only the offense', () => {
+  const o = actorWith({ composure: 60 }, ['road_jitters'], { side: 'O' }), d = actorWith({ composure: 60 }, ['road_jitters'], { side: 'D' });
+  expect(effective(o, 'composure', { tags: ['road'] })).toBeLessThan(60);
+  expect(effective(d, 'composure', { tags: ['road'] })).toBe(60);
+});

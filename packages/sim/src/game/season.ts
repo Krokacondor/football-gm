@@ -9,12 +9,32 @@ import { simulateGame, type GameRecord } from './game.js';
 import type { Injury } from './injury.js';
 
 /** A test schedule by the circle method: every team once a week, no rematch within n − 1 weeks (real scheduling is project 2). */
-export function pairings(teamIds: string[], week: number): [home: string, away: string][] {
+/** The week's matchups by the circle method (no repeat within n − 1 weeks), unordered. */
+function matchups(teamIds: string[], week: number): [string, string][] {
   const n = teamIds.length, fixed = teamIds[0], ring = teamIds.slice(1), r = (week - 1) % (n - 1);
-  const rot = [...ring.slice(r), ...ring.slice(0, r)], out: [string, string][] = [];
-  const pair = (a: string, b: string): [string, string] => ((week + out.length) % 2 === 0 ? [a, b] : [b, a]);
-  out.push(pair(fixed, rot[0]));
-  for (let k = 1; k < n / 2; k++) out.push(pair(rot[k], rot[n - 1 - k]));
+  const rot = [...ring.slice(r), ...ring.slice(0, r)], out: [string, string][] = [[fixed, rot[0]]];
+  for (let k = 1; k < n / 2; k++) out.push([rot[k], rot[n - 1 - k]]);
+  return out;
+}
+/**
+ * The week's games, home team first. Hosts are settled week by week from week 1: never a third straight game at home or away
+ * if it can be helped, then the team with fewer home games hosts, then the one that was away last week (8 or 9 of 17 at home).
+ */
+export function pairings(teamIds: string[], week: number): [home: string, away: string][] {
+  const homes = new Map<string, number>(), streak = new Map<string, number>();   // streak: +k = k straight at home, −k away
+  let out: [string, string][] = [];
+  for (let w = 1; w <= week; w++) {
+    out = matchups(teamIds, w).map(([a, b], k) => {
+      const ha = homes.get(a) ?? 0, hb = homes.get(b) ?? 0, sa = streak.get(a) ?? 0, sb = streak.get(b) ?? 0;
+      const score = (h: number, s: number, o: number, so: number) => (s >= 2 ? -100 : 0) + (so <= -2 ? -100 : 0) - 10 * (h - o) - s;
+      const aHosts = score(ha, sa, hb, sb) !== score(hb, sb, ha, sa) ? score(ha, sa, hb, sb) > score(hb, sb, ha, sa) : (w + k) % 2 === 0;
+      return aHosts ? [a, b] : [b, a];
+    });
+    for (const [h, a] of out) {
+      homes.set(h, (homes.get(h) ?? 0) + 1);
+      streak.set(h, Math.max(0, streak.get(h) ?? 0) + 1); streak.set(a, Math.min(0, streak.get(a) ?? 0) - 1);
+    }
+  }
   return out;
 }
 

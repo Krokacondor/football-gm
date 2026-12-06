@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { createRng } from '@fgm/core';
 import { generateLeague, type Coach } from '@fgm/people';
 import { makeActor } from '../actors.js';
-import { convertChance, fourthDown, garbageTime } from './decide.js';
+import { chasePassShift, convertChance, fourthDown, garbageTime, protectLead } from './decide.js';
 import { newGame, type GameState } from './state.js';
 import { winProbability } from './wp.js';
 
@@ -57,4 +57,26 @@ test('garbage time only when the game is truly decided, and only for the leading
 const MEASURED_CONVERSION: Record<number, number> = { 1: 0.782, 3: 0.514, 6: 0.336, 10: 0.218 };
 test('convertChance matches measured conversion within 6 points at 1, 3, 6 and 10 yards', () => {
   for (const [d, m] of Object.entries(MEASURED_CONVERSION)) expect(Math.abs(convertChance(Number(d), 70) - m), `${d} yd`).toBeLessThanOrEqual(0.06);
+});
+
+// Plan E task 10: games were decided by 9+ too often (one-score 42–46%, NFL 53%): a defense with a late lead kept blitzing and
+// playing man. It now protects the lead — zone, no blitz, calls built to stop the deep ball — and gives up the underneath.
+test('a defense protecting a late lead plays soft: zone, no blitz, take away the deep ball', () => {
+  const at = (q: 3 | 4, clock: number, home: number, away: number) => ({ ...newGame({ openingKick: 'away' }), quarter: q, clock, phase: 'scrimmage' as const, possession: 'away' as const, score: { home, away } });
+  const soft = protectLead(at(4, 300, 24, 14), 'home');
+  expect(soft.blitzShift).toBeLessThanOrEqual(-0.5); expect(soft.manShift).toBeLessThanOrEqual(-0.5); expect(soft.stopsBias?.deep).toBeGreaterThan(0);
+  expect(protectLead(at(4, 300, 24, 14), 'away')).toEqual({});   // the trailing defense does not
+  expect(protectLead(at(4, 300, 21, 14), 'home')).toEqual({});   // a one-score lead is still played straight (protecting it gave away wins)
+  expect(protectLead(at(4, 600, 24, 14), 'home')).toEqual({});   // ten minutes is too early
+  expect(protectLead(at(3, 300, 24, 14), 'home')).toEqual({});
+});
+
+// Plan E task 10: the four-minute offense — a team ahead late runs the ball and the clock instead of stretching the lead (one-score 43%).
+test('a team leading in the last 5:00 runs the ball; one trailing late throws', () => {
+  const at = (q: 3 | 4, clock: number, home: number, away: number) => ({ ...newGame({ openingKick: 'away' }), quarter: q, clock, phase: 'scrimmage' as const, possession: 'home' as const, score: { home, away } });
+  expect(chasePassShift(at(4, 280, 20, 14), 'home')).toBeLessThanOrEqual(-20);
+  expect(chasePassShift(at(4, 280, 20, 14), 'away')).toBeGreaterThanOrEqual(0);
+  expect(chasePassShift(at(4, 400, 20, 14), 'home')).toBe(0);
+  expect(chasePassShift(at(3, 280, 20, 14), 'home')).toBe(0);
+  expect(chasePassShift(at(4, 280, 14, 14), 'home')).toBe(0);
 });

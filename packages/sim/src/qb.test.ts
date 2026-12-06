@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { createRng } from '@fgm/core';
 import { catchChance, throwScatter } from './ball.js';
-import { BACK_EASE, checkdownIndex, throwNeed, evaluateThrow, maxThrow, perceivedOpen, readDuration, releaseDelay } from './brains/qb.js';
+import { BACK_EASE, checkdownIndex, receiverTrust, throwNeed, evaluateThrow, maxThrow, perceivedOpen, readDuration, releaseDelay } from './brains/qb.js';
 import { miniWorld, runFor } from './engine.js';
 import { setupPlay } from './setup.js';
 import { actorWith, alignedWorld, frac, runOn, sims } from './testkit.js';
@@ -131,4 +131,14 @@ test('a back underneath needs less separation than a receiver at the same spot',
   const base = { x: 3, lap: 0, felt: false, heat: 5, short: false };
   expect(throwNeed({ ...base, back: true })).toBeCloseTo(throwNeed({ ...base, back: false }) - BACK_EASE);
   expect(BACK_EASE).toBeGreaterThan(0);
+});
+
+// Plan E task 10: season receiving leaders were 1,300 yd and usually tight ends (NFL 1,450–1,950, wide receivers): the QB treated
+// every target alike. He now trusts a receiver by his hands and route running: a star needs less separation, a weak one more.
+test('the quarterback trusts his best receivers: a star needs less separation than an average one, a weak one more', () => {
+  const base = { x: 8, lap: 0, felt: false, heat: 5, short: false, back: false };
+  const need = (q: number) => throwNeed({ ...base, trust: receiverTrust(actorWith({ hands: q, routeRelease: q, shortRoutes: q, deepRoutes: q }, [])) });
+  expect(need(90)).toBeLessThan(need(70) - 0.25);
+  expect(need(50)).toBeGreaterThan(need(70) + 0.25);
+  expect(need(70)).toBeCloseTo(throwNeed(base));
 });

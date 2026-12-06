@@ -8,6 +8,15 @@ test('pairings: everyone plays once a week, no repeat within 15 weeks', () => {
   const ids = L.teams.map(t => t.id); const seen = new Set<string>();
   for (let w = 1; w <= 15; w++) { const p = pairings(ids, w); expect(new Set(p.flat()).size).toBe(16); for (const [a, b] of p) { const k = [a, b].sort().join(); expect(seen.has(k)).toBe(false); seen.add(k); } }
 });
+// Plan E task 10: home/away came from week+slot parity, so over 17 weeks one team hosted once and another 17 times.
+test.each([16, 32] as const)('a %i-team schedule gives every team 8 or 9 home games in 17 weeks, and never three straight at home or away', (n) => {
+  const ids = generateLeague(5, n).teams.map(t => t.id), home = new Map(ids.map(id => [id, [] as boolean[]]));
+  for (let w = 1; w <= 17; w++) for (const [h, a] of pairings(ids, w)) { home.get(h)!.push(true); home.get(a)!.push(false); }
+  for (const xs of home.values()) {
+    expect(xs.length).toBe(17); expect(xs.filter(Boolean).length).toBeGreaterThanOrEqual(8); expect(xs.filter(Boolean).length).toBeLessThanOrEqual(9);
+    expect(xs.some((x, i) => i >= 2 && x === xs[i - 1] && x === xs[i - 2])).toBe(false);
+  }
+});
 test('a 16-team league plays two full weeks with no errors; books change only within the weekly limit', async () => {
   const r = await runSeason({ league: L, weeks: 2, seed: 7 });
   expect(r.records.reduce((n, x) => n + x.w + x.l + x.t, 0)).toBe(32);

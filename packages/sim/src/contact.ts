@@ -1,6 +1,7 @@
 import type { Actor } from './actors.js';
 import { endPlay, startLoose } from './ball.js';
-import { clamp } from './checks.js';
+import { clamp, ratingEdge } from './checks.js';
+export { EDGE_SPAN, ratingEdge } from './checks.js';
 import { HALF_WIDTH, MAX_PLAY_SECONDS } from './constants.js';
 import { blockOn, type World } from './engine.js';
 import { effective, type RatingCtx } from './ratings.js';
@@ -16,7 +17,7 @@ export const ENGAGED_TRY = 0.2;
 export const LUNGE_PENALTY = 0.15, SACK_LUNGE_PENALTY = 0.6;
 export function tackleChance(tackler: Actor, carrier: Actor, helpers: number, closing: number, engaged: boolean, hits: number, sack: boolean, ctx: RatingCtx): number {
   const evade = closing > 7 ? effective(carrier, 'power', ctx) : effective(carrier, 'elusiveness', ctx);
-  const x = (sack ? SACK_TACKLE_BASE : TACKLE_BASE) + 0.008 * (effective(tackler, 'tackling', ctx) - evade) + 0.14 * helpers + (sack ? 0.12 : 0) - (closing > 11 ? 0.1 : 0) - (engaged ? 0.25 : 0) + 0.1 * (hits - 1);
+  const x = (sack ? SACK_TACKLE_BASE : TACKLE_BASE) + 0.008 * ratingEdge(effective(tackler, 'tackling', ctx) - evade) + 0.14 * helpers + (sack ? 0.12 : 0) - (closing > 11 ? 0.1 : 0) - (engaged ? 0.25 : 0) + 0.1 * (hits - 1);
   return clamp(sack ? x : softCeiling(x), 0.15, 0.97);
 }
 /** Above 0.8 the chance bends smoothly toward 0.97 instead of hitting a wall, so a better tackler still tackles better near the top. */
@@ -31,7 +32,7 @@ const softCeiling = (x: number) => (x <= 0.8 ? x : 0.97 - 0.17 * Math.exp(-(x - 
 export const WRAP_DECAY_BASE = 3, WRAP_DECAY_SLOPE = 0.03, WRAP_DRIVE_BASE = 10, WRAP_DRIVE_SLOPE = 0.12;
 export const WRAP_DOWN_BASE = 1.0, WRAP_DOWN_SLOPE = 0.01;
 export function wrapPhysics(carrier: Actor, tackler: Actor, ctx: RatingCtx): { decay: number; drive: number; down: number } {
-  const edge = effective(carrier, 'power', ctx) - effective(tackler, 'hitPower', ctx);
+  const edge = ratingEdge(effective(carrier, 'power', ctx) - effective(tackler, 'hitPower', ctx));
   return { decay: clamp(WRAP_DECAY_BASE - WRAP_DECAY_SLOPE * edge, 2, 6), drive: clamp(WRAP_DRIVE_BASE + WRAP_DRIVE_SLOPE * edge, -2, 10),
     down: clamp(WRAP_DOWN_BASE + WRAP_DOWN_SLOPE * edge, 0.4, 1.3) };
 }
@@ -50,7 +51,7 @@ export function wrapImpact(carrier: Actor, tackler: Actor, ctx: RatingCtx): { vx
 export const BREAK_AT = 0.25, BREAK_BASE = 0.06, BREAK_SLOPE = 0.006, BREAK_HELPER = 0.12;
 export function breakChance(carrier: Actor, tackler: Actor, helpers: number, ctx: RatingCtx): number {
   const strength = 0.6 * effective(carrier, 'power', ctx) + 0.4 * effective(carrier, 'balance', ctx);
-  return clamp(BREAK_BASE + BREAK_SLOPE * (strength - effective(tackler, 'tackling', ctx)) - BREAK_HELPER * helpers, 0, 0.4);
+  return clamp(BREAK_BASE + BREAK_SLOPE * ratingEdge(strength - effective(tackler, 'tackling', ctx)) - BREAK_HELPER * helpers, 0, 0.4);
 }
 /** Running through a hit (a missed tackle on a hard closing hit) costs the carrier this share of his speed; the tackler bounces off. */
 export const TRUCK_KEEP = 0.8;

@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import { LIBRARY } from './playbook/library/index.js';
 import type { Team } from '@fgm/people';
 import type { PlayResult } from './play.js';
-import { range, runOn, sims } from './testkit.js';
+import { actorWith, range, runOn, sims } from './testkit.js';
+import { breakChance, tackleChance, wrapPhysics } from './contact.js';
 
 /** Every tackle (an offensive carrier brought down) with the carrier's motion after the wrap, read from the frames. */
 interface Tackle { r: PlayResult; wrapX: number; maxX: number; endX: number; headOn: number; vBefore: number; vHit: number; vPush: number }
@@ -141,3 +142,23 @@ test('every play over the full library ends with a finite spot; a sliding quarte
   }
   expect(slides).toBeGreaterThan(0);
 }, 300000);
+
+// Plan E task 10: a back with 99 elusiveness / acceleration / power averaged 9.6 yd a carry and was stuffed 3% of the time (NFL's best
+// ~5.5–6, ~15%): below the tackle ceiling (an engaged or lunging tackler) the rating edge was linear without end. It now saturates.
+test('the rating edge in a tackle saturates: 99 against a 60 tackler is little better than 85', () => {
+  const t = actorWith({ tackling: 60 }, [], { side: 'D' }), ctx = { tags: [] };
+  const vs = (elu: number) => tackleChance(t, actorWith({ elusiveness: elu }, [], { pos: 'RB' }), 0, 4, true, 1, false, ctx);
+  expect(vs(85) - vs(99)).toBeLessThan(0.05);
+  expect(vs(60)).toBeGreaterThan(vs(65));   // still monotone: a better runner is never easier to tackle
+});
+test('breaking a wrap saturates the same way', () => {
+  const t = actorWith({ tackling: 60 }, [], { side: 'D' }), ctx = { tags: [] };
+  const vs = (r: number) => breakChance(actorWith({ power: r, balance: r }, [], { pos: 'RB' }), t, 0, ctx);
+  expect(vs(99) - vs(85)).toBeLessThan(0.04);
+  expect(vs(65) - vs(60)).toBeGreaterThan(0.027);
+});
+test('a stronger back drives a wrap further, but the edge saturates: 99 power is little more than 85', () => {
+  const t = actorWith({ hitPower: 60 }, [], { side: 'D' }), ctx = { tags: [] }, decay = (pow: number) => wrapPhysics(actorWith({ power: pow }, [], { pos: 'RB' }), t, ctx).decay;
+  expect(decay(70)).toBeLessThan(decay(60));
+  expect(decay(85) - decay(99)).toBeLessThan(0.12);
+});

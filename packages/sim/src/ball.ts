@@ -13,13 +13,15 @@ export const ballSpeed = (qb: Actor, ctx: RatingCtx) => 17 + effective(qb, 'armS
 
 /** Scatter (plan E): yd per yd of distance, scaled by accuracy so a 10-point accuracy gap moves placement clearly. */
 export const SCATTER_SLOPE = 0.0205, SCATTER_ACC_BASE = 5.0, SCATTER_ACC_SLOPE = 5.25;
+/** Wind mph that doubles throw scatter: deep (20+ yd) and shorter balls (plan E task 10: 20+ mph games score ~15–20% less). */
+export const WIND_SCATTER_DEEP = 22, WIND_SCATTER_SHORT = 50;
 /** Where a throw lands relative to the aim point. Accuracy rating by depth; pressure multiplies the scatter. */
 export function throwScatter(rng: Rng, qb: Actor, distance: number, hurried: number, tags: readonly SituationTag[], onRun = false, wind?: Wind): { dx: number; dy: number } {
   const key = distance < 10 ? 'shortAccuracy' : distance < 20 ? 'mediumAccuracy' : 'deepAccuracy';
   const ctx = { tags: [...tags, distance >= 20 ? 'deepPass' as const : 'shortPass' as const] };
   const acc = onRun ? 0.5 * effective(qb, key, ctx) + 0.5 * effective(qb, 'throwOnRun', ctx) : effective(qb, key, ctx);
   const gust = wind ? Math.hypot(wind.along, wind.across) : 0;
-  const sigma = distance * SCATTER_SLOPE * (SCATTER_ACC_BASE - SCATTER_ACC_SLOPE * acc / 100) * hurried * (1 + gust / (distance >= 20 ? 40 : 100));
+  const sigma = distance * SCATTER_SLOPE * (SCATTER_ACC_BASE - SCATTER_ACC_SLOPE * acc / 100) * hurried * (1 + gust / (distance >= 20 ? WIND_SCATTER_DEEP : WIND_SCATTER_SHORT));
   return { dx: rng.normal(0, sigma), dy: rng.normal(0, sigma) };
 }
 

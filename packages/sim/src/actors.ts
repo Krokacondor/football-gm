@@ -35,6 +35,8 @@ export function makeActor(p: Player, side: Side, slot: string, x: number, y: num
  */
 export const ROTATE_AT: Record<Position, number> = { IDL: 0.105, EDGE: 0.12, RB: 0.12, FB: 0.15, LB: 0.165, WR: 0.165, TE: 0.165, CB: 0.195, S: 0.21,
   QB: 0.95, OT: 0.95, OG: 0.95, C: 0.95, K: 0.95, P: 0.95, LS: 0.95 };
+/** How far below the starter (overall) a fresh backup may be and still spell him; 12 unless listed (plan E task 10: every back is spelled; edge rushers share). */
+export const ROTATE_FLOOR: Partial<Record<Position, number>> = { RB: 40, EDGE: 20 };
 
 /**
  * Fill slots from depth lists in order, never using a player twice or one who is unavailable. A starter at his position's rotation
@@ -52,7 +54,7 @@ function filler(team: Team, fatigue: ReadonlyMap<string, number>, unavailable: R
     const pool = avail.length > 0 ? avail : fallback(), tired = (i: string) => fatigue.get(i) ?? 0, at = ROTATE_AT[pos] ?? 0.95;
     let id = pool[0];
     if (tired(id) >= at) {
-      const floor = ovr(byId.get(id)!, pos) - 12;
+      const floor = ovr(byId.get(id)!, pos) - (ROTATE_FLOOR[pos] ?? 12);
       id = pool.slice(1).find(i => tired(i) < at && ovr(byId.get(i)!, pos) >= floor) ?? (tired(id) >= TIRED ? pool.find(i => tired(i) < TIRED) ?? id : id);
     }
     used.add(id);

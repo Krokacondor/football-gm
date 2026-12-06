@@ -5,6 +5,26 @@ import type { UnitResult } from './worker.js';
 const inBand = (v: number, b: [number, number]) => Number.isFinite(v) && v >= b[0] && v <= b[1];
 
 /** Mean over complete seasons of the league leader in each category. */
+/** Each complete season's per-player totals. */
+function seasonLines(units: readonly UnitResult[]): PlayerSeasonLine[][] {
+  return units.filter(u => u.complete).map(u => {
+    const m = new Map<string, PlayerSeasonLine>();
+    for (const g of u.measures) for (const p of g.players) {
+      const a = m.get(p.playerId);
+      if (!a) { m.set(p.playerId, { ...p }); continue; }
+      for (const k of ['passYards', 'passTds', 'carries', 'rushYards', 'rushTds', 'receptions', 'recYards', 'recTds', 'sacks', 'interceptions'] as const) a[k] += p[k];
+    }
+    return [...m.values()];
+  });
+}
+/** Diagnostic: what each season's rushing, receiving and sack leader did (plan E task 10). */
+export function leaderDetail(units: readonly UnitResult[]): string[] {
+  const top = (ps: PlayerSeasonLine[], f: (p: PlayerSeasonLine) => number) => ps.reduce((a, p) => (f(p) > f(a) ? p : a));
+  return seasonLines(units).map((ps, i) => {
+    const r = top(ps, p => p.rushYards), c = top(ps, p => p.recYards), s = top(ps, p => p.sacks);
+    return `- season ${i + 1}: rush ${r.position} ${r.carries} car ${r.rushYards} yd (${(r.rushYards / Math.max(1, r.carries)).toFixed(2)}); rec ${c.position} ${c.receptions} rec ${c.recYards} yd; sacks ${s.position} ${s.sacks}`;
+  });
+}
 export function leaderRows(units: readonly UnitResult[]): GradeRow[] {
   const full = units.filter(u => u.complete);
   const stat: Record<LeaderId, (p: PlayerSeasonLine) => number> = {
@@ -16,7 +36,7 @@ export function leaderRows(units: readonly UnitResult[]): GradeRow[] {
     for (const g of u.measures) for (const p of g.players) {
       const a = m.get(p.playerId);
       if (!a) { m.set(p.playerId, { ...p }); continue; }
-      for (const k of ['passYards', 'passTds', 'rushYards', 'rushTds', 'receptions', 'recYards', 'recTds', 'sacks', 'interceptions'] as const) a[k] += p[k];
+      for (const k of ['passYards', 'passTds', 'carries', 'rushYards', 'rushTds', 'receptions', 'recYards', 'recTds', 'sacks', 'interceptions'] as const) a[k] += p[k];
     }
     return [...m.values()];
   });
@@ -90,7 +110,7 @@ export function formatReport(r: CalResult, meta: ReportMeta): string {
     `**${passed} of ${all.length} checks pass.**`, '',
     '## Targets (per team per game)', table(graded.filter(g => TARGETS.some(t => t.id === g.id)), nfl), '',
     '## Distributions', table(graded.filter(g => DISTRIBUTIONS.some(t => t.id === g.id)), nfl), '',
-    '## Season leaders (mean over complete seasons)', table(leaders, nfl), '',
+    '## Season leaders (mean over complete seasons)', table(leaders, nfl), '', ...leaderDetail(r.units), '',
     '## Team strength', table(st.rows), '',
     '| Gap tercile | Gap (overall points) | Games | Better team wins % |', '|---|---|---|---|',
     ...st.table.map(t => `| ${t.tercile} | ${t.gap} | ${t.games} | ${f(t.betterWins)} |`), '',

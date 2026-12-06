@@ -1,7 +1,7 @@
 import type { Rng } from '@fgm/core';
 import type { SituationTag } from '@fgm/people';
 import type { Actor } from '../actors.js';
-import { clamp, opposed } from '../checks.js';
+import { clamp, opposed, PASS_EDGE_SPAN, ratingEdge } from '../checks.js';
 import { addBlock, blockOn, type Brain, type World } from '../engine.js';
 import { foulCheck } from '../game/penalties.js';
 import { effective } from '../ratings.js';
@@ -20,7 +20,7 @@ export function passBlockOutcome(rng: Rng, blocker: Actor, rusher: Actor, help: 
   const power = effective(rusher, 'powerRush', rt) >= effective(rusher, 'finesseRush', rt);
   const bVal = 0.6 * effective(blocker, power ? 'passBlockPower' : 'passBlockFinesse', bt) + 0.4 * effective(blocker, 'strength', bt);
   const rVal = 0.6 * effective(rusher, power ? 'powerRush' : 'finesseRush', rt) + 0.4 * effective(rusher, 'strength', rt);
-  const margin = opposed(rng, bVal, rVal, PASS_BLOCK_NOISE);
+  const margin = opposed(rng, ratingEdge(bVal - rVal, PASS_EDGE_SPAN), 0, PASS_BLOCK_NOISE);   // saturating edge (plan E task 10)
   return { margin, move: power ? 'power' : 'finesse', holdTime: clamp(PASS_HOLD_BASE + PASS_HOLD_SLOPE * margin + (help ? PASS_HOLD_HELP : 0), 1.05, 7), push: clamp(0.62 - 0.02 * margin, 0.1, 1.3) };
 }
 export function runBlockOutcome(rng: Rng, blocker: Actor, defender: Actor, tags: Tags) {

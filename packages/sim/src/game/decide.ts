@@ -2,6 +2,7 @@ import type { Rng } from '@fgm/core';
 import type { Coach } from '@fgm/people';
 import type { Actor } from '../actors.js';
 import { clamp } from '../checks.js';
+import type { DefenseExtras } from '../books/call.js';
 import type { RatingCtx } from '../ratings.js';
 import { fgChance } from '../special/kick.js';
 /** Plan E task 9: a kick is in range when the coach's estimate is at least this (fgRange is now the 50% point of a gradual fall-off, not a cliff). */
@@ -122,12 +123,25 @@ export function tempo(i: DecideInput): Tempo {
 }
 /** Hurry-up outside the late-game rules: base + pref² × slope (plan E task 8: 0.02 + 0.3 p² gave 18% of snaps). */
 export const HURRY_BASE = 0.01, HURRY_PREF = 0.12;
+/**
+ * Protecting a two-score lead (plan E task 10): in the fourth quarter with PROTECT_SECONDS or less left and a lead of PROTECT_LEAD..16, the
+ * defense plays zone, sends no pressure and favours calls built to stop the deep ball, giving up the underneath to burn the clock.
+ */
+export const PROTECT_SECONDS = 360, PROTECT_LEAD = 9;
+export function protectLead(s: GameState, defense: Side): DefenseExtras {
+  const m = marginOf(s, defense);
+  if (s.quarter < 4 || halfLeft(s) > PROTECT_SECONDS || m < PROTECT_LEAD || m > 16) return {};
+  return { blitzShift: -1, manShift: -1, stopsBias: { deep: 2 } };
+}
 /** Pass-rate shift (percentage points) when chasing: trailing in the last 2:00 of the fourth, or by 9+ with under 7:00 left. */
+/** The four-minute offense (plan E task 10): leading by 1–16 with this many seconds or less in the fourth, the pass rate drops this much. */
+export const FOUR_MINUTE = 300, FOUR_MINUTE_SHIFT = -25;
 export function chasePassShift(s: GameState, side: Side): number {
   if (s.quarter < 4) return 0;
   const m = marginOf(s, side), left = halfLeft(s);
   if (m < 0 && left <= 120) return 35;
   if (m < -8 && left < 420) return 15;
+  if (m > 0 && m <= 16 && left <= FOUR_MINUTE) return FOUR_MINUTE_SHIFT;   // the four-minute offense: run the ball and the clock
   return 0;
 }
 /** Game seconds from the end of the last play to the snap: off the 40-second play clock, or the 25-second clock after a stop. */

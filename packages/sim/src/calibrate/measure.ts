@@ -24,7 +24,7 @@ export interface TeamGameLine {
   kickReturns: number; kickReturnFumblesLost: number; punts: number; puntNetSum: number; puntNets: number;
 }
 export interface PlayerSeasonLine {
-  playerId: string; teamId: string; position: Position; passYards: number; passTds: number; rushYards: number; rushTds: number;
+  playerId: string; teamId: string; position: Position; passYards: number; passTds: number; carries: number; rushYards: number; rushTds: number;
   receptions: number; recYards: number; recTds: number; sacks: number; interceptions: number;
 }
 export interface GameMeasure {
@@ -59,7 +59,7 @@ export function measureGame(g: GameRecord): GameMeasure {
   const players = new Map<string, PlayerSeasonLine>();
   const player = (id: string, side: Side, pos: Position) => {
     let p = players.get(id);
-    if (!p) players.set(id, (p = { playerId: id, teamId: g[side].id, position: pos, passYards: 0, passTds: 0, rushYards: 0, rushTds: 0, receptions: 0, recYards: 0, recTds: 0, sacks: 0, interceptions: 0 }));
+    if (!p) players.set(id, (p = { playerId: id, teamId: g[side].id, position: pos, passYards: 0, passTds: 0, carries: 0, rushYards: 0, rushTds: 0, receptions: 0, recYards: 0, recTds: 0, sacks: 0, interceptions: 0 }));
     return p;
   };
   const posOf = new Map<string, { pos: Position; side: Side }>();
@@ -141,7 +141,7 @@ export function measureGame(g: GameRecord): GameMeasure {
     for (const [id, l] of Object.entries(bucket)) { const m = posOf.get(id); add(player(id, l.side, m?.pos ?? 'WR'), l); }
   };
   credit(g.box.passing, (p, l) => { p.passYards += l.yds; p.passTds += l.td; });
-  credit(g.box.rushing, (p, l) => { p.rushYards += l.yds; p.rushTds += l.td; });
+  credit(g.box.rushing, (p, l) => { p.carries += l.car; p.rushYards += l.yds; p.rushTds += l.td; });
   credit(g.box.receiving, (p, l) => { p.receptions += l.rec; p.recYards += l.yds; p.recTds += l.td; });
   return { lines: [L.home, L.away], overtime, weather: { roof: g.weather.roof, sky: g.weather.sky, windMph: g.weather.windMph }, players: [...players.values()] };
 }

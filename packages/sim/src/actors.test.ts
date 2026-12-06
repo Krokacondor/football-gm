@@ -52,6 +52,14 @@ describe('rotation', () => {
   test('but not for one 20 points worse', () => {
     expect(defenseLineup(withBackup(far.id), front, new Map([[starter.id, 0.2]])).get('DT1')!.id).toBe(starter.id);
   });
+  // Plan E task 10: a workhorse back sat for nobody, carrying 28 a game (NFL leaders ~21); every NFL back is spelled, edge rushers share more.
+  test('a tired star back gives way to a backup up to 35 overall worse, but not one 41+ worse', () => {
+    const t = L.teams[0], rb1 = t.players.find(p => p.id === t.depth.offense.RB[0])!, o = ovr(rb1, 'RB');
+    const pick = (lo: number, hi: number) => t.players.find(p => p.id !== rb1.id && ovr(p, 'RB') <= o - lo && ovr(p, 'RB') >= o - hi && !Object.values(t.depth.offense).some(ids => ids[0] === p.id))!;
+    const mid = pick(28, 35), far = pick(41, 99), withRb = (b: string) => ({ ...t, depth: { ...t.depth, offense: { ...t.depth.offense, RB: [rb1.id, b] } } });
+    expect(offenseLineup(withRb(mid.id), '11', new Map([[rb1.id, 0.2]])).get('RB')!.id).toBe(mid.id);
+    expect(offenseLineup(withRb(far.id), '11', new Map([[rb1.id, 0.2]])).get('RB')!.id).toBe(rb1.id);
+  });
   test('the quarterback stays in at 0.9', () => {
     const t = L.teams[0]; expect(offenseLineup(t, '11', new Map([[t.depth.offense.QB[0], 0.9]])).get('QB')!.id).toBe(t.depth.offense.QB[0]);
   });
