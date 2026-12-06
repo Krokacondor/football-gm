@@ -32,7 +32,7 @@ test('coverage units use backups ahead of starters', () => {
 test('field goal chance falls with distance and rises with the kicker', () => {
   const k = (pow: number, acc: number) => actorWith({ kickPower: pow, kickAccuracy: acc }, [], { pos: 'K' }), ctx = { tags: [] };
   expect(fgChance(k(80, 80), 30, ctx)).toBeGreaterThan(0.95); expect(fgChance(k(80, 80), 50, ctx)).toBeLessThan(fgChance(k(80, 80), 40, ctx));
-  expect(fgChance(k(60, 60), 58, ctx)).toBeLessThan(0.15); expect(fgChance(k(90, 85), 50, ctx)).toBeGreaterThan(fgChance(k(60, 60), 50, ctx) + 0.15);
+  expect(fgChance(k(60, 60), 58, ctx)).toBeLessThan(0.4); expect(fgChance(k(60, 60), 58, ctx)).toBeLessThan(fgChance(k(69, 72), 58, ctx) - 0.1); expect(fgChance(k(90, 85), 50, ctx)).toBeGreaterThan(fgChance(k(60, 60), 50, ctx) + 0.15);
 });
 test('fgChance matches the simulated kick within 4 points', () => {
   const kicker = actorWith({ kickPower: 75, kickAccuracy: 75 }, [], { pos: 'K' }), rng = createRng(3), ctx = { tags: [] };
@@ -64,4 +64,31 @@ test('a tailwind carries punts further', () => {
   const avg = (along: number) => { let s = 0; for (let n = 0; n < 400; n++) s += kickCheck(rng, p, { kind: 'punt', aimX: 45, aimY: 0 }, { tags: [], wind: { along, across: 0 } }).distance; return s / 400; };
   const d = avg(15) - avg(0);
   expect(d).toBeGreaterThanOrEqual(5); expect(d).toBeLessThanOrEqual(9);
+});
+
+// Plan E task 9: an average league kicker (kick power ≈ 69, accuracy ≈ 72) made about 90% from 50 and 43% from 55 — a cliff.
+// NFL 2025: 87% from 40–49, 72% from 50–59, 57% from 60+ (the 60+ tries are the strong legs).
+const avgK = () => actorWith({ kickPower: 69, kickAccuracy: 72 }, [], { pos: 'K' });
+test('an average kicker makes 68–80% from 50', () => {
+  const p = fgChance(avgK(), 50, { tags: [] }); expect(p).toBeGreaterThan(0.68); expect(p).toBeLessThan(0.8);
+});
+test('the make rate falls off gradually past 50 rather than off a cliff', () => {
+  const k = avgK(), ctx = { tags: [] }; expect(fgChance(k, 55, ctx)).toBeGreaterThan(0.5); expect(fgChance(k, 60, ctx)).toBeGreaterThan(0.25);
+  expect(fgChance(k, 33, ctx)).toBeGreaterThan(0.97); expect(fgChance(k, 45, ctx)).toBeGreaterThan(0.84);
+});
+// User request (plan E task 9): wind is a factor for field goals and extra points. The kicker aims into a crosswind but cannot take it all out.
+test('a 15 mph crosswind costs an average kicker 6–15 points from 40 and 3–12 on an extra point', () => {
+  const k = avgK(), wind = { tags: ['wind'] as const, wind: { along: 0, across: 15 } }, cost = (y: number) => fgChance(k, y, { tags: [] }) - fgChance(k, y, { ...wind, tags: [...wind.tags] });
+  expect(cost(40)).toBeGreaterThan(0.06); expect(cost(40)).toBeLessThan(0.15);
+  expect(cost(33)).toBeGreaterThan(0.03); expect(cost(33)).toBeLessThan(0.12);
+});
+test('a 15 mph headwind takes 5+ points off a 50-yarder and a tailwind adds to it', () => {
+  const k = avgK(), at = (along: number) => fgChance(k, 50, { tags: ['wind'], wind: { along, across: 0 } }), calm = fgChance(k, 50, { tags: [] });
+  expect(calm - at(-15)).toBeGreaterThan(0.05); expect(at(15)).toBeGreaterThan(at(-15) + 0.08);
+});
+// User request: a really good kicker makes most of those windy kicks.
+test('an elite kicker handles a 15 mph crosswind: under 5 points lost from 40, well under an average kicker', () => {
+  const elite = actorWith({ kickPower: 90, kickAccuracy: 95 }, [], { pos: 'K' }), wind = { tags: ['wind' as const], wind: { along: 0, across: 15 } };
+  const cost = (k: ReturnType<typeof avgK>) => fgChance(k, 40, { tags: [] }) - fgChance(k, 40, wind);
+  expect(cost(elite)).toBeLessThan(0.05); expect(cost(elite)).toBeLessThan(cost(avgK()) / 2);
 });

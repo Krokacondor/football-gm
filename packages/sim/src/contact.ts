@@ -8,7 +8,10 @@ import { slow } from './brains/common.js';
 import { foulCheck } from './game/penalties.js';
 
 /** Base chance a square tackle lands between equal players (plan E: NFL charting misses about one tackle in eight); sacks keep the base plan E's protection pass calibrated against. */
-export const TACKLE_BASE = 1.23, SACK_TACKLE_BASE = 0.72;
+export const TACKLE_BASE = 1.30, SACK_TACKLE_BASE = 0.64;
+/** Per-tick chance a defender engaged with a blocker reaches off the block for a runner going by (plan E task 9: at 0.05 the runner slid past
+ *  blocked linebackers untouched and 11–19 yd runs were 15.7% of carries, NFL ≈ 7%). */
+export const ENGAGED_TRY = 0.2;
 /** Chance lost per yard a lunging tackler is beyond arm's length (1.05 yd). */
 export const LUNGE_PENALTY = 0.15, SACK_LUNGE_PENALTY = 0.6;
 export function tackleChance(tackler: Actor, carrier: Actor, helpers: number, closing: number, engaged: boolean, hits: number, sack: boolean, ctx: RatingCtx): number {
@@ -58,7 +61,9 @@ export const GANG_DRIVE = 4, GANG_DOWN = 0.5;
  * and the pile stays up a little longer, up to PUSH_MAX_DOWN seconds from the wrap. The defense's own helpers push back (GANG_DRIVE).
  */
 export const PUSH_DRIVE = 0.8, PUSH_DOWN = 0.15, PUSH_MAX_DOWN = 1.5, PUSH_RANGE = 1.2;
-export const fumbleChance = (carrier: Actor, ctx: RatingCtx) => 0.012 * (1 + (60 - effective(carrier, 'ballSecurity', ctx)) / 40);
+/** Fumble chance per successful tackle at ball security 60 (plan E task 9: 0.012 → fumbles lost 0.30/team-game at the band floor, NFL 0.46). */
+export const FUMBLE_BASE = 0.015;
+export const fumbleChance = (carrier: Actor, ctx: RatingCtx) => FUMBLE_BASE * (1 + (60 - effective(carrier, 'ballSecurity', ctx)) / 40);
 
 const ballCarrier = (w: World): Actor | null => w.carrier ?? (w.ball.mode === 'held' && w.ball.holder?.slot === 'QB' && w.ball.holder.side === 'O' ? w.ball.holder : null);
 
@@ -101,7 +106,7 @@ export function attemptTackles(w: World): void {
     const closingIn = gapNow > 0 ? ((c.x - d.x) * (d.vx - c.vx) + (c.y - d.y) * (d.vy - c.vy)) / gapNow : 0;
     if (gapNow > 1.3 && !(gapNow <= 1.45 && closingIn > 2)) continue;   // a lunge only when closing hard
     const engaged = blockOn(w, d) !== undefined;
-    if (engaged && !w.rng.chance(0.05)) continue;
+    if (engaged && !w.rng.chance(ENGAGED_TRY)) continue;
     d.mem.cool = w.t + 0.75;
     const helpers = w.actors.filter(o => o.side !== c.side && o !== d && Math.hypot(o.x - c.x, o.y - c.y) < 1.7 && !blockOn(w, o)).length;
     const closing = Math.hypot(d.vx - c.vx, d.vy - c.vy), hits = (c.mem.hits as number ?? 0) + 1;

@@ -3,7 +3,9 @@ import type { Coach } from '@fgm/people';
 import type { Actor } from '../actors.js';
 import { clamp } from '../checks.js';
 import type { RatingCtx } from '../ratings.js';
-import { fgChance, fgRange } from '../special/kick.js';
+import { fgChance } from '../special/kick.js';
+/** Plan E task 9: a kick is in range when the coach's estimate is at least this (fgRange is now the 50% point of a gradual fall-off, not a cliff). */
+export const FG_IN_RANGE = 0.55;
 import { RULES } from './rules.js';
 import { other, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
@@ -50,7 +52,7 @@ export function fourthDown(i: FourthDownInput): { choice: FourthChoice; values: 
   // Punt: net 40, a touchback at the 20 at worst for them.
   const punt = wp(after(s, theirBall(s, Math.max(RULES.puntTouchbackTo, 100 - (s.spot + PUNT_NET)))));
   // Field goal: from the hold, 17 yards behind the goal-line distance; a miss is their ball at the spot of the kick or the 20.
-  const yards = 100 - s.spot + 17, inRange = yards <= fgRange(i.kicker, ctx) + 2, q = inRange ? fgChance(i.kicker, yards, ctx) : 0;
+  const yards = 100 - s.spot + 17, make = fgChance(i.kicker, yards, ctx), inRange = make >= FG_IN_RANGE, q = inRange ? make : 0;
   const fieldGoal = q * wp(after(s, { phase: 'kickoff', spot: RULES.kickoffFrom, down: 1, distance: 10 }, 3)) + (1 - q) * wp(after(s, theirBall(s, Math.max(20, 100 - (s.spot - RULES.fgHoldDepth)))));
   const values = { go, punt, fieldGoal };
 
@@ -80,7 +82,7 @@ const marginOf = (s: GameState, side: Side) => s.score[side] - s.score[other(sid
 export const halfLeft = (s: GameState) => (s.quarter === 1 || s.quarter === 3 ? s.clock + RULES.quarterSeconds : s.clock);
 const lateHalf = (s: GameState) => s.quarter !== 1 && s.quarter !== 3;
 /** In field-goal range: the kicker's range, or the opponent 40 (a 57-yarder) without one. */
-const inRange = (i: DecideInput) => 100 - i.s.spot + 17 <= (i.kicker ? fgRange(i.kicker, i.ctx ?? { tags: [] }) : 57);
+const inRange = (i: DecideInput) => i.kicker ? fgChance(i.kicker, 100 - i.s.spot + 17, i.ctx ?? { tags: [] }) >= FG_IN_RANGE : 100 - i.s.spot + 17 <= 57;
 
 /** Spike when trailing or tied with the clock running under 0:40 in range and no timeout to spare; kneel when the opponent cannot stop the clock enough. */
 export function spikeOrKneel(i: DecideInput): 'spike' | 'kneel' | 'none' {

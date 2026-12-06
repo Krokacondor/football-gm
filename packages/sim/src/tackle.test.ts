@@ -1,4 +1,3 @@
-import type { Team } from '@fgm/people';
 import { expect, test } from 'vitest';
 import { LIBRARY } from './playbook/library/index.js';
 import type { Team } from '@fgm/people';

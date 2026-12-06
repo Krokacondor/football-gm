@@ -11,6 +11,8 @@ import { drivenByBlock } from './rush.js';
 export const AIM_COMMIT = 0.3, AIM_PULL = 1.2;
 /** How deep an under-center QB drops on a draw to meet the back (yd behind the line). */
 export const DRAW_DROP = -4.2;
+/** QB draw from the gun (plan E task 9): a hitch, not a drop, and he takes off at QB_DRAW_KEEP s (was a 1 yd drop and 0.8 s: stuffed 98%). */
+export const QB_DRAW_HITCH = 0.3, QB_DRAW_KEEP = 0.55;
 /** How wide a scrambling QB behind the line gives an engaged defender (yd; a back gives 1.7). */
 export const SCRAMBLE_WALL = 2.8;
 /** Ball-carrier vision: sample headings, score progress against threats, turn at a rate set by vision and agility. */
@@ -126,8 +128,8 @@ export const qbHandoff: Brain = (qb, w) => {
   if (w.ball.holder !== qb) return;
   if (rb === qb) {
     // Sneak: the QB is the runner from the snap. QB draw: drop, show pass, then keep.
-    if (c === 'sneak' || w.t >= 0.8) { giveBall(w, qb, qb, 'keep'); return; }
-    go(qb, w, (qb.mem.sx as number) - 1, w.losY, { k: 0.5 }); return;
+    if (c === 'sneak' || w.t >= QB_DRAW_KEEP) { giveBall(w, qb, qb, 'keep'); return; }
+    go(qb, w, (qb.mem.sx as number) - QB_DRAW_HITCH, w.losY, { k: 0.5 }); return;
   }
   if (c === 'toss') {
     // Pitch once the runner will catch it well outside the QB.

@@ -92,3 +92,11 @@ test('screens are about a tenth of early-down passes', () => {
   for (let k = 0; k < 4000; k++) { const p = callOffensePlan(r, OCs[k % 16], plans[k % 16].offense, sit, LIBRARY, 0).play; if (p.kind === 'pass') { pass++; if (p.screen || p.family === 'screen') scr++; } }
   expect(scr / pass).toBeGreaterThan(0.06); expect(scr / pass).toBeLessThan(0.15);
 });
+
+// Plan E task 9: the library carries 19 draw variants and run picks were by count, so draws were 18% of carries once they worked
+// (NFL draws ≈ 4–8% of runs). A draw is a change-up against a rush, like a screen.
+test('draws are a change-up: 3–9% of early-down runs', () => {
+  const r = createRng(34), sit = situationOf({ down: 1, distance: 10, losX: 35 }); let run = 0, dr = 0;
+  for (let k = 0; k < 4000; k++) { const p = callOffensePlan(r, OCs[k % 16], plans[k % 16].offense, sit, LIBRARY, 0).play; if (p.kind === 'run') { run++; if (p.run?.concept === 'draw' || p.run?.concept === 'qbDraw') dr++; } }
+  expect(dr / run).toBeGreaterThan(0.03); expect(dr / run).toBeLessThan(0.09);
+});

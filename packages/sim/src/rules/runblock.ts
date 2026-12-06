@@ -6,6 +6,8 @@ import type { BlockAssignment } from './protection.js';
 const OL = ['LT', 'LG', 'C', 'RG', 'RT'];
 
 /** Blocking assignments for a run concept. aimY is the target gap relative to the ball (+ right). def slots with x < 2.5 are on the line. */
+/** Draw blocking: after the pass set, drive the man mostly sideways, out of the lane. */
+export const DRAW_RIDE = [0.7, 0.6] as const;
 export function runBlockRules(concept: RunConcept, aimY: number, off: Alignment[], def: Alignment[]): BlockAssignment[] {
   const s = aimY >= 0 ? 1 : -1;
   const at = (slot: string) => off.find(a => a.slot === slot)!;
@@ -132,7 +134,8 @@ export function runBlockRules(concept: RunConcept, aimY: number, off: Alignment[
       if (spare.target && !dl.some(x => x.slot === spare.target)) usedLb.delete(spare.target);
       spare.kind = 'run'; spare.target = d.slot; spare.climbTo = undefined; usedDl.add(d.slot);
     }
-    for (const b of out) if (OL.includes(b.blocker)) b.setUntil = 0.6;
+    // Then each lineman rides his man out of the draw lane, to the side the defender is on (plan E task 9: driven head-on, the pile closed the lane).
+    for (const b of out) if (OL.includes(b.blocker)) { b.setUntil = 0.6; const d = dl.find(x => x.slot === b.target); if (d) b.dir = [DRAW_RIDE[0], (d.y >= ball ? 1 : -1) * DRAW_RIDE[1]]; }
   }
   // Tight ends: block the nearest unblocked man on their side; receivers stalk the nearest defensive back.
   for (const te of off.filter(a => slotRole(a.slot) === 'TE')) {

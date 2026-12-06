@@ -95,7 +95,7 @@ export const PRESSURE_AWAY_HEAT = 2.0;
  * (SEEN_FREE yd out, closing) may send him out of the pocket, to the side with room, toward
  * ESCAPE_WIDTH yd off the ball, with a chance set by agility and pocket presence; once outside the box a lane needs OUTSIDE_LANE less room.
  */
-export const CLIMB_TO = -4.6, COLLAPSE = 2.0, SEEN_FREE = [3.5, 7] as const, ESCAPE_WIDTH = 9, ESCAPE_BASE = 0.34, ESCAPE_SLOPE = 0.006, OUTSIDE_LANE = 0.9, ESCAPE_EYES = 2.5;
+export const CLIMB_TO = -4.6, COLLAPSE = 2.0, SEEN_FREE = [3.5, 7] as const, ESCAPE_WIDTH = 9, ESCAPE_BASE = 0.42, ESCAPE_SLOPE = 0.006, OUTSIDE_LANE = 0.9, ESCAPE_EYES = 2.5;
 export const escapeChance = (qb: Actor, ctx: RatingCtx) => clamp(ESCAPE_BASE + ESCAPE_SLOPE * (0.6 * effective(qb, 'agility', ctx) + 0.4 * effective(qb, 'pocketPresence', ctx) - 60), 0.1, 0.8);
 /** What makes him leave: an engaged rusher collapsing the pocket, or a free rusher seen early, still SEEN_FREE yd out and closing. */
 function escapeCue(w: World, qb: Actor): Actor | undefined {

@@ -47,6 +47,7 @@ describe.runIf(!!process.env.FGM_CAL)('calibration gate', () => {
       expect(c.drop).toBeGreaterThanOrEqual(2); expect(c.drop).toBeLessThanOrEqual(10); expect(c.points).toBeGreaterThanOrEqual(13);
     }, 3_600_000);
   });
+  describe('kicking', () => { test('field goals by distance and kick-return security in band', () => checkArea('kicking')); });
   describe('penalties', () => { test('accepted penalties per team, and each foul against its NFL rate, in band', () => checkArea('penalties')); });
   describe('flow', () => {
     test('plays, drives, third downs, fourth-down tries and points in band', () => checkArea('flow'));

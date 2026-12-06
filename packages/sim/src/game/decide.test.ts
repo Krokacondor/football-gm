@@ -32,7 +32,7 @@ test('fourth and 1 at midfield splits coaches, and aggressive coaches go more', 
   expect(rateFor(s, 'go', { aggression: 85 })).toBeGreaterThan(rateFor(s, 'go', { aggression: 15 }));
 });
 test('a poor game manager makes believable mistakes, never absurd ones', () => {
-  const s = at({ q: 3, clock: 400, spot: 62, distance: 3 }), poor = rateFor(s, 'punt', { gameManagement: 30 }), good = rateFor(s, 'punt', { gameManagement: 90 });
+  const s = at({ q: 3, clock: 400, spot: 62, distance: 3 }), poor = rateFor(s, 'fieldGoal', { gameManagement: 30 }), good = rateFor(s, 'fieldGoal', { gameManagement: 90 });
   expect(Math.abs(poor - good)).toBeGreaterThan(0.05);
   expect(rateFor(at({ q: 4, clock: 3, spot: 60, distance: 8, margin: -4 }), 'punt', { gameManagement: 1 })).toBe(0);
 });

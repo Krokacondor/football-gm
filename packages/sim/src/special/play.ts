@@ -205,6 +205,8 @@ function simulatePunt(i: SpecialInput): SpecialResult {
   return run(w, i, 'punt', flight);
 }
 
+/** Chance a rusher right in the kick lane gets a hand on it (plan E task 9: was 0.25; in games 4.2% of kicks were blocked, NFL ≈ 1.5–2%). */
+export const FG_BLOCK_BASE = 0.12;
 /** Field goal: the snap to the holder, the hold and kick (≈1.3 s), a block check for a rusher in the kick lane, then the flight to the posts. */
 function fgSystem(snapRes: { ok: boolean; delay: number; loose: boolean }, flight: KickFlight, yards: number) {
   return (w: World): void => {
@@ -228,7 +230,7 @@ function fgSystem(snapRes: { ok: boolean; delay: number; loose: boolean }, fligh
       const ctx = { tags: w.tags }, lane = (a: Actor) => Math.hypot(a.x - Math.min(K.x + 4, Math.max(K.x, a.x)), a.y - K.y);
       const r = w.actors.filter(a => a.side === 'D' && lane(a) < 1).sort((a, b) => lane(a) - lane(b))[0];
       if (r) {
-        const d = lane(r), pb = clamp(0.25 - 0.22 * d + 0.004 * (effective(r, 'speed', ctx) - 70), 0.03, 0.5), blocked = w.rng.chance(pb);
+        const d = lane(r), pb = clamp(FG_BLOCK_BASE - 0.22 * d + 0.004 * (effective(r, 'speed', ctx) - 70), 0.03, 0.5), blocked = w.rng.chance(pb);
         w.log.add({ kind: 'block', actors: [r.id], inputs: { distance: Math.round(d * 10) / 10 }, chance: pb, ok: blocked, outcome: blocked ? 'kick blocked' : 'kick gets over him' });
         if (blocked) {
           w.shared.blocked = true; w.events.push({ t: w.t, kind: 'blocked', actor: r.id });

@@ -6,7 +6,7 @@ import { attemptTackles, fumbleChance, tackleChance, whistleSystem } from './con
 import { miniWorld, runFor, stepWorld } from './engine.js';
 import { setupPlay } from './setup.js';
 import { LIBRARY } from './playbook/library/index.js';
-import { actorWith, alignedWorld, carrierSlot, handoffT, median, meshY, olMeanX, qbY, range, RUNS, runOn, share } from './testkit.js';
+import { actorWith, alignedWorld, carrierSlot, handoffT, median, meshY, olMeanX, qbY, range, RUNS, runOn, share, sims } from './testkit.js';
 
 // Many-play tests: generous timeout so a loaded parallel run does not fail them.
 vi.setConfig({ testTimeout: 60000 });
@@ -131,4 +131,12 @@ test('an under-center draw is handed off within 1.2 s of the snap', () => {
     n++; if (snap && h && h.t - snap.t <= 1.2) ok++;
   }
   expect(ok / n).toBeGreaterThan(0.9);
+});
+
+// Plan E task 9 (run stuffs over band): the QB draw was stuffed on every snap (−1.7 yd a carry): the quarterback dropped a full
+// yard and kept it only at 0.8 s, running from 6 yd deep into tackles who had shed their blocks. NFL QB draws gain about 4–5 a carry.
+test('a quarterback draw usually gains: stuffed under 45%, median gain 1+ yd', async () => {
+  const p = LIBRARY.offense.find(q => q.id.endsWith('/qb-draw'))!, defs = LIBRARY.defense.filter(d => (d.fits ?? []).includes('base' as never));
+  const ys = (await sims(300, k => runOn(LIBRARY, p.id, defs[(k * 7) % defs.length].id, k))).map(r => r.outcome.yards).sort((a, b) => a - b);
+  expect(ys.filter(y => y <= 0).length / ys.length).toBeLessThan(0.45); expect(ys[Math.floor(ys.length / 2)]).toBeGreaterThanOrEqual(1);
 });
