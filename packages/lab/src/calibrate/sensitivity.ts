@@ -17,7 +17,7 @@ export const SENSITIVITY_MEASURES: Record<string, SensitivityMeasure> = {
   'db-coverage': { pick: 'opponent', expect: 'down', value: rate(l => l.passYards, l => l.attempts) },
   'wr-hands': { pick: 'own', expect: 'up', value: rate(l => l.completions, l => l.attempts) },
   'def-tackling': { pick: 'opponent', expect: 'down', value: rate(l => l.rushYards, l => l.carries) },
-  'k-kicking': { pick: 'own', expect: 'up', value: rate(l => l.fgm, l => l.fga) },
+  'k-kicking': { pick: 'own', expect: 'up', value: perGame(l => 3 * l.fgm + l.patsMade) },   // task 11: FG % hides a better leg (it tries longer kicks)
 };
 
 export interface SensitivityRow { id: string; label: string; base: number; boosted: number; se: number; relChange: number; pass: boolean }
@@ -60,41 +60,55 @@ export function backupQbCheck(base: CalResult, tw: CalResult): BackupQbCheck {
 export type ProductionClass = 'QB' | 'RB' | 'WR/TE' | 'front' | 'DB' | 'OL' | 'K' | 'P';
 export const classOf = (p: Position): ProductionClass => (p === 'QB' ? 'QB' : p === 'RB' || p === 'FB' ? 'RB' : p === 'WR' || p === 'TE' ? 'WR/TE'
   : p === 'EDGE' || p === 'IDL' || p === 'LB' ? 'front' : p === 'CB' || p === 'S' ? 'DB' : p === 'K' ? 'K' : p === 'P' ? 'P' : 'OL');
-export interface TraitRow { traitId: string; cls: ProductionClass; receivers: number; base: number; withTrait: number; change: number; pass: boolean }
+export interface TraitRow { traitId: string; cls: ProductionClass; receivers: number; base: number; withTrait: number; change: number; se: number; pass: boolean }
+/**
+ * Plan E task 11: a trait check sees only a few receivers (about 3 teams per trait), so it fails only when the change is beyond
+ * 10% by more than 2 standard errors. Pairs are (base, with trait) per receiver; the SE comes from their paired differences.
+ */
+export function traitStats(pairs: [number, number][]): { change: number; se: number; pass: boolean } {
+  const n = pairs.length, b = pairs.reduce((a, p) => a + p[0], 0), t = pairs.reduce((a, p) => a + p[1], 0);
+  const change = b !== 0 ? (t - b) / Math.abs(b) : 0, d = pairs.map(p => p[1] - p[0]), md = d.reduce((a, x) => a + x, 0) / Math.max(1, n);
+  const sd = n > 1 ? Math.sqrt(d.reduce((a, x) => a + (x - md) ** 2, 0) / (n - 1)) : Infinity;
+  const se = b !== 0 ? (sd * Math.sqrt(n)) / Math.abs(b) : Infinity;
+  return { change, se, pass: Math.abs(change) - 2 * se <= 0.1 };
+}
 
 /**
  * Trait checks from the trait-rotation run against the plain run of the same units: for each trait and production class with
  * at least 3 receivers, the receivers' production (players' own lines; team lines for OL, K and P) with and without the trait.
  */
 export function traitRows(base: CalResult, tw: CalResult, teams: 16 | 32 = 32): TraitRow[] {
-  const acc = new Map<string, { b: number; t: number; bd: number; td: number; n: number }>();
-  const add = (key: string, b: number, t: number, bd = 1, td = 1) => { const a = acc.get(key) ?? { b: 0, t: 0, bd: 0, td: 0, n: 0 }; a.b += b; a.t += t; a.bd += bd; a.td += td; acc.set(key, a); };
+  type Side = { b: number; t: number; bd: number; td: number };
+  const acc = new Map<string, { n: number; per: Map<string, Side> }>();
+  const slot = (key: string, who: string) => { const a = acc.get(key) ?? { n: 0, per: new Map() }; acc.set(key, a); const x = a.per.get(who) ?? { b: 0, t: 0, bd: 0, td: 0 }; a.per.set(who, x); return x; };
   base.units.forEach((u, ui) => {
     const L = generateLeague(u.leagueSeed, teams), assign = traitAssignments(L), receivers = new Map<string, { trait: string; cls: ProductionClass; teamId: string }>();
     for (const t of L.teams) { const id = assign.get(t.id); if (id) for (const p of traitReceivers(t, id)) receivers.set(p.id, { trait: id, cls: classOf(p.position), teamId: t.id }); }
-    const counted = new Set<string>();
-    for (const [pid, r] of receivers) { const k = `${r.trait}|${r.cls}`, a = acc.get(k) ?? { b: 0, t: 0, bd: 0, td: 0, n: 0 }; if (!counted.has(pid)) { a.n++; counted.add(pid); } acc.set(k, a); }
+    for (const r of receivers.values()) { const k = `${r.trait}|${r.cls}`, a = acc.get(k) ?? { n: 0, per: new Map() }; a.n++; acc.set(k, a); }
     const prod = (p: { passYards: number; rushYards: number; recYards: number; sacks: number; interceptions: number }, cls: ProductionClass) =>
       cls === 'QB' ? p.passYards : cls === 'RB' ? p.rushYards + p.recYards : cls === 'WR/TE' ? p.recYards : cls === 'front' ? p.sacks : p.interceptions;
-    const players = (ms: GameMeasure[]) => ms.flatMap(m => m.players);
-    for (const [which, ms] of [['b', u.measures], ['t', tw.units[ui].measures]] as const)
-      for (const p of players(ms)) { const r = receivers.get(p.playerId); if (r && !['OL', 'K', 'P'].includes(r.cls)) add(`${r.trait}|${r.cls}`, which === 'b' ? prod(p, r.cls) : 0, which === 't' ? prod(p, r.cls) : 0); }
+    for (const [which, ms] of [['b', u.measures], ['t', tw.units[ui].measures]] as const) for (const m of ms) for (const p of m.players) {
+      const r = receivers.get(p.playerId); if (!r || ['OL', 'K', 'P'].includes(r.cls)) continue;
+      const x = slot(`${r.trait}|${r.cls}`, `${ui}:${p.playerId}`); if (which === 'b') { x.b += prod(p, r.cls); x.bd = 1; } else { x.t += prod(p, r.cls); x.td = 1; }
+    }
     // Team-level production for OL (sacks allowed, lower is better: compared by size of change), K (FG %) and P (net punt).
     const teamCls = new Map<string, { trait: string; classes: Set<ProductionClass> }>();
     for (const r of receivers.values()) if (['OL', 'K', 'P'].includes(r.cls)) { const e = teamCls.get(r.teamId) ?? { trait: r.trait, classes: new Set() }; e.classes.add(r.cls); teamCls.set(r.teamId, e); }
     for (const [which, ms] of [['b', u.measures], ['t', tw.units[ui].measures]] as const) for (const m of ms) for (const l of m.lines) {
       const e = teamCls.get(l.teamId); if (!e) continue;
       for (const cls of e.classes) {
-        const [num, den] = cls === 'OL' ? [l.sacks, 1] : cls === 'K' ? [l.fgm, l.fga] : [l.puntNetSum, l.puntNets];
-        if (which === 'b') add(`${e.trait}|${cls}`, num, 0, den, 0); else add(`${e.trait}|${cls}`, 0, num, 0, den);
+        const [num, den] = cls === 'OL' ? [l.sacks, 1] : cls === 'K' ? [l.fgm, l.fga] : [l.puntNetSum, l.puntNets], x = slot(`${e.trait}|${cls}`, `${ui}:${l.teamId}`);
+        if (which === 'b') { x.b += num; x.bd += den; } else { x.t += num; x.td += den; }
       }
     }
   });
   return [...acc.entries()].filter(([, a]) => a.n >= 3).map(([k, a]) => {
     const [traitId, cls] = k.split('|') as [string, ProductionClass];
-    const team = cls === 'OL' || cls === 'K' || cls === 'P', b = team ? a.b / Math.max(1, a.bd) : a.b, t = team ? a.t / Math.max(1, a.td) : a.t;
-    const change = b !== 0 ? (t - b) / Math.abs(b) : 0;
-    return { traitId, cls, receivers: a.n, base: b, withTrait: t, change, pass: Math.abs(change) <= 0.1 };
+    // Each receiver as (base, with trait): a player's season production, or a team's rate (pooled over its games).
+    const pairs = [...a.per.values()].filter(x => x.bd > 0 && x.td > 0).map(x => [x.b / x.bd, x.t / x.td] as [number, number]);
+    const team = cls === 'OL' || cls === 'K' || cls === 'P', sum = (i: 0 | 1) => pairs.reduce((s, p) => s + p[i], 0);
+    const st = traitStats(pairs), b = team ? sum(0) / Math.max(1, pairs.length) : sum(0), t = team ? sum(1) / Math.max(1, pairs.length) : sum(1);
+    return { traitId, cls, receivers: a.n, base: b, withTrait: t, change: st.change, se: st.se, pass: st.pass };
   }).sort((x, y) => Math.abs(y.change) - Math.abs(x.change));
 }
 
@@ -109,6 +123,6 @@ export async function sensitivitySection(base: CalResult, run: (tweak: string) =
 /** Run the trait rotation on the base run's units and format the section. */
 export async function traitSection(base: CalResult, run: (tweak: string) => Promise<CalResult>, teams: 16 | 32 = 32): Promise<{ rows: TraitRow[]; text: string }> {
   const rows = traitRows(base, await run('trait-rotation'), teams);
-  return { rows, text: ['## Traits (a starter’s production with and without the trait; |change| ≤ 10%)', '| Trait | Production | Receivers | Base | With trait | Change % | |', '|---|---|---|---|---|---|---|',
-    ...rows.map(r => `| ${r.traitId} | ${r.cls} | ${r.receivers} | ${f(r.base, 1)} | ${f(r.withTrait, 1)} | ${f(100 * r.change, 1)} | ${r.pass ? 'PASS' : '**FAIL**'} |`)].join('\n') };
+  return { rows, text: ['## Traits (a starter’s production with and without the trait; |change| ≤ 10% within 2 SE)', '| Trait | Production | Receivers | Base | With trait | Change % | SE % | |', '|---|---|---|---|---|---|---|---|',
+    ...rows.map(r => `| ${r.traitId} | ${r.cls} | ${r.receivers} | ${f(r.base, 1)} | ${f(r.withTrait, 1)} | ${f(100 * r.change, 1)} | ${f(100 * r.se, 1)} | ${r.pass ? 'PASS' : '**FAIL**'} |`)].join('\n') };
 }

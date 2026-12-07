@@ -35,7 +35,7 @@ test('every scrimmage call comes from that week\'s game plan; every kick from th
 });
 test('deterministic, and runs in under 10 seconds', () => {
   const t0 = performance.now(), a = simulateGame(opts(3)), ms = performance.now() - t0, b = simulateGame(opts(3));
-  expect(JSON.stringify(a)).toBe(JSON.stringify(b)); expect(ms).toBeLessThan(10000); expect(a.engineVersion).toBe('d2');
+  expect(JSON.stringify(a)).toBe(JSON.stringify(b)); expect(ms).toBeLessThan(10000); expect(a.engineVersion).toBe('e');
 });
 test('broadcast is short (15–30 minutes), huddles are cuts, and gap kinds follow the clock', () => {
   const g = simulateGame(opts(4)), mins = totalDuration(g) / 60; expect(mins).toBeGreaterThan(15); expect(mins).toBeLessThan(30);
@@ -104,7 +104,7 @@ test('games log adjustments', async () => {
 test('D2 probe stays in sane bounds', async () => {
   const gs = await sims(20, s => simulateGame({ league: L, homeId: L.teams[s % 16].id, awayId: L.teams[(s + 5) % 16].id, seed: 1000 + s }));
   const p = d2Stats(gs);
-  expect(gs[0].engineVersion).toBe('d2');
+  expect(gs[0].engineVersion).toBe('e');
   expect(p.injuries).toBeGreaterThanOrEqual(0.5); expect(p.injuries).toBeLessThanOrEqual(8);
   expect(p.motion).toBeGreaterThanOrEqual(0.1); expect(p.motion).toBeLessThanOrEqual(0.6);
   expect(p.audibles).toBeGreaterThanOrEqual(0.005); expect(p.audibles).toBeLessThanOrEqual(0.1);

@@ -15,7 +15,7 @@ export const SENSITIVITY_SPECS: readonly SensitivitySpec[] = [
   { id: 'db-coverage', label: 'CB/S coverage → opponent yards per attempt', positions: ['CB', 'S'], ratings: ['manCoverage', 'zoneCoverage'] },
   { id: 'wr-hands', label: 'WR/TE hands → completion %', positions: ['WR', 'TE'], ratings: ['hands', 'contestedCatch'] },
   { id: 'def-tackling', label: 'LB/S/CB tackling → opponent yards per carry', positions: ['LB', 'S', 'CB'], ratings: ['tackling'] },
-  { id: 'k-kicking', label: 'K power and accuracy → FG %', positions: ['K'], ratings: ['kickPower', 'kickAccuracy'] },
+  { id: 'k-kicking', label: 'K power and accuracy → kicking points per game', positions: ['K'], ratings: ['kickPower', 'kickAccuracy'] },
 ];
 
 const mapTweaked = (L: League, f: (t: Team) => Team): League => ({ ...L, teams: L.teams.map(t => (isTweaked(t.id) ? f(t) : t)) });

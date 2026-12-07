@@ -18,6 +18,6 @@ export const logistic = (x: number, scale: number): number => 1 / (1 + Math.exp(
 export const EDGE_SPAN = 20;
 export const ratingEdge = (d: number, span = EDGE_SPAN): number => span * Math.tanh(d / span);
 /** Pass blocking bends later (span 30): an elite rusher is still capped, but a terrible line must still fold fast. */
-export const PASS_EDGE_SPAN = 30;
+export const PASS_EDGE_SPAN = 45;   // plan E task 11: 30 flattened a +10 line to −3.5% sacks (1.3 SE); 45 gives −8.4% (3.2 SE)
 export const opposed = (rng: Rng, a: number, b: number, noiseSd: number): number => a - b + rng.normal(0, noiseSd);
 export const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));

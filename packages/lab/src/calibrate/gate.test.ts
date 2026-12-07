@@ -4,7 +4,7 @@ import { generateLeague } from '@fgm/people';
 import { conditionTags, fgChance, makeActor, measureGame, NFL_FOULS_PER_TEAM, simulateGame, summarize, windFor, type GradeRow, type Weather } from '@fgm/sim';
 import { formatReport, gradeRun } from './report.js';
 import { gamesToRun, planUnits, runCalibration, weeksPerUnit, type CalResult } from './runner.js';
-import { backupQbCheck } from './sensitivity.js';
+import { backupQbCheck, sensitivitySection, traitSection } from './sensitivity.js';
 
 /**
  * The calibration gate (plan E). Opt-in: FGM_CAL=1 [FGM_CAL_GAMES=544] [FGM_CAL_WEEKS=4] [FGM_CAL_REPORT=path] npx vitest run packages/lab/src/calibrate/gate.test.ts [-t area]
@@ -51,6 +51,20 @@ describe.runIf(!!process.env.FGM_CAL)('calibration gate', () => {
       const tw = await runCalibration({ units: planUnits(gamesToRun(), weeksPerUnit()), seed: 1, tweak: 'qb1-out' }), c = backupQbCheck(base!, tw);
       console.log(`backup QB: completion ${c.compBase.toFixed(1)} → ${c.compBackup.toFixed(1)} (drop ${c.drop.toFixed(1)}), points ${c.points.toFixed(1)}`);
       expect(c.drop).toBeGreaterThanOrEqual(2); expect(c.drop).toBeLessThanOrEqual(10); expect(c.points).toBeGreaterThanOrEqual(13);
+    }, 3_600_000);
+  });
+  // Plan E task 11: a +10 rating moves its own area the right way (≥ 2 SE, ≤ 50%); a trait moves its starter's production ≤ 10%.
+  const tweakRun = (tweak: string) => runCalibration({ units: planUnits(gamesToRun(), weeksPerUnit()), seed: 1, tweak });
+  describe('sensitivity', () => {
+    test('every +10 rating check passes', async () => {
+      const x = await sensitivitySection(base!, tweakRun); console.log(x.text);
+      expect(x.rows.filter(r => !r.pass).map(r => `${r.label}: ${(100 * r.relChange).toFixed(1)}%`)).toEqual([]);
+    }, 14_400_000);
+  });
+  describe('traits', () => {
+    test('every trait moves its starter within 10%', async () => {
+      const x = await traitSection(base!, tweakRun); console.log(x.text);
+      expect(x.rows.filter(r => !r.pass).map(r => `${r.traitId} (${r.cls}): ${(100 * r.change).toFixed(1)}%`)).toEqual([]);
     }, 3_600_000);
   });
   describe('kicking', () => { test('field goals by distance and kick-return security in band', () => checkArea('kicking')); });

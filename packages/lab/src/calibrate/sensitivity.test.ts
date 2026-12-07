@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { generateLeague } from '@fgm/people';
 import { runCalibration, type CalResult } from './runner.js';
-import { SENSITIVITY_MEASURES, sensitivityRow, traitRows } from './sensitivity.js';
+import { SENSITIVITY_MEASURES, sensitivityRow, traitRows, traitStats } from './sensitivity.js';
 import { applyTweak, isTweaked, SENSITIVITY_SPECS, starterIds, traitAssignments, TRAIT_IDS } from './tweaks.js';
 
 const L = generateLeague(1, 32);
@@ -36,6 +36,18 @@ test('trait rotation gives each tweaked team one trait for eligible starters onl
 test('the backup quarterback starts when QB1 is out', () => {
   const T = applyTweak(L, 'qb1-out'), t = L.teams[0], u = T.teams[0];
   expect(u.depth.offense.QB[0]).toBe(t.depth.offense.QB[1]);
+});
+
+test('the kicker check counts kicking points per game, so a longer-range kicker trying longer kicks still shows up', () => {
+  const v = SENSITIVITY_MEASURES['k-kicking'].value({ fgm: 2, fga: 3, patsMade: 3 } as never);
+  expect(v).toEqual({ num: 9, den: 1 });
+});
+test('a trait check fails only when its change is beyond 10% by more than 2 standard errors', () => {
+  // Paired receivers (base, with trait): the change is the aggregate; the SE comes from the receivers' paired differences.
+  const noisy = traitStats([[17, 29], [2, 1], [30, 25], [5, 12]]), steady = traitStats([[100, 130], [100, 131], [100, 129], [100, 130]]);
+  expect(noisy.change).toBeGreaterThan(0.1); expect(noisy.pass).toBe(true);
+  expect(steady.change).toBeCloseTo(0.3, 2); expect(steady.se).toBeLessThan(0.01); expect(steady.pass).toBe(false);
+  expect(traitStats([[100, 105], [100, 104], [100, 106]]).pass).toBe(true);
 });
 
 let base: CalResult, tw: CalResult, tr: CalResult;
