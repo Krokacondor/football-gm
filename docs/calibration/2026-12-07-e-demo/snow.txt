@@ -1,0 +1,76 @@
+St. Louis, MO, USA · 28°F, snow 0.8, wind 12 mph
+  injury: Clara Brewer (STL) knee, game
+  injury: Felipe Hines (DET) hand, plays
+Detroit Surge 3, St. Louis Sentinels 24 — 178 records
+               DET    STL
+  plays           75     54
+  yards          315    326
+  passYards      148    139
+  rushYards      171    198
+  firstDowns      16     15
+  turnovers        3      0
+  penalties        4      5
+  penaltyYards    30     35
+Passing
+  DET Dina Cannon-Newman     26/38 148 yd 0 TD 1 INT
+  STL Jordan Gordon          15/25 139 yd 2 TD 0 INT
+Rushing
+  STL Carolina Lang          20 car 156 yd 0 TD
+  DET Rita Weaver            26 car 112 yd 0 TD
+  DET Kendrick Miles         10 car 59 yd 0 TD
+  STL Timothy Dawson         5 car 23 yd 0 TD
+  STL Jordan Gordon          2 car 19 yd 0 TD
+Receiving
+  DET Jordan Byrd            6 rec 58 yd 0 TD
+  STL Linda Wright           3 rec 41 yd 1 TD
+  STL Addison Briggs         1 rec 35 yd 1 TD
+  DET Avery Ellison          4 rec 28 yd 0 TD
+  STL Carolina Lang          3 rec 21 yd 0 TD
+  DET Isabel Cunningham      2 rec 20 yd 0 TD
+Decisions
+  DET wind       Surge choose the goal to play the 12 mph wind.
+  DET onside     Surge try an onside kick (win chance 49%).
+  DET tempo      Surge start milking the clock.
+  DET fourthDown Punted on 4th and 5 at the opponent 48 (win chance 50% vs 50% going for it).
+  STL fourthDown Punted on 4th and 7 at their own 23 (win chance 46% vs 42% going for it).
+  DET tempo      Surge return to the huddle.
+  DET fourthDown Punted on 4th and 15 at their own 29 (win chance 47% vs 40% going for it).
+  DET fourthDown Punted on 4th and 7 at their own 45 (win chance 28% vs 26% going for it).
+  STL fourthDown Punted on 4th and 7 at their own 23 (win chance 68% vs 64% going for it).
+  DET adjustment Surge OC: the passing game is stalled; adjusting.
+  DET tempo      Surge start milking the clock.
+  DET tempo      Surge return to the huddle.
+  DET fourthDown Punted on 4th and 7 at the opponent 45 (win chance 27% vs 27% going for it).
+  STL fourthDown Kicked a field goal on 4th and 5 at the opponent 16 (win chance 80% vs 79% going for it).
+  DET fourthDown Punted on 4th and 9 at their own 48 (win chance 18% vs 16% going for it).
+  STL fourthDown Punted on 4th and 11 at their own 41 (win chance 84% vs 79% going for it).
+  DET tempo      Surge go to the hurry-up.
+  DET timeout    Surge use a timeout (2 left).
+  DET timeout    Surge use a timeout (1 left).
+  DET spike      Surge spike the ball to stop the clock.
+  DET timeout    Surge use a timeout (0 left).
+  DET spike      Surge spike the ball to stop the clock.
+  DET adjustment Surge head coach overrules the OC: the run game is stalled, but no change.
+  STL wind       Sentinels choose the goal to play the 12 mph wind.
+  DET tempo      Surge return to the huddle.
+  DET fourthDown Went for it on 4th and 7 at the opponent 36 (win chance 15% vs 13% punting).
+  DET fourthDown Kicked a field goal on 4th and 9 at the opponent 15 (win chance 19% vs 17% going for it).
+  STL fourthDown Kicked a field goal on 4th and 2 at the opponent 29 (win chance 99% vs 100% going for it).
+  DET adjustment Surge DC: their run game is gashing us; adjusting.
+  DET fourthDown Went for it on 4th and 8 at the opponent 42 (win chance 1% vs 0% punting).
+  DET fourthDown Kicked a field goal on 4th and 5 at the opponent 32 (win chance 1% vs 1% going for it).
+  STL tempo      Sentinels start milking the clock.
+  STL tempo      Sentinels return to the huddle.
+  STL tempo      Sentinels start milking the clock.
+  STL fourthDown Punted on 4th and 3 at the opponent 38 (win chance 100% vs 100% going for it).
+  STL adjustment Sentinels DC: their run game is gashing us; adjusting.
+  DET tempo      Surge go to the hurry-up.
+  DET fourthDown Kicked a field goal on 4th and 8 at the opponent 21 (win chance 0% vs 0% going for it).
+  STL tempo      Sentinels return to the huddle.
+  STL tempo      Sentinels start milking the clock.
+  STL fourthDown Went for it on 4th and 16 at the opponent 46 (win chance 100% vs 100% punting).
+  STL tempo      Sentinels return to the huddle.
+  DET timeout    Surge use a timeout (1 left).
+  DET timeout    Surge use a timeout (0 left).
+  STL kneel      Sentinels kneel to run out the clock.
+Wrote packages/viewer/public/recordings/demo-snow.json

@@ -1,0 +1,81 @@
+St. Louis, MO, USA · dome
+  injury: Ingrid Horton (DET) knee, game
+Detroit Surge 8, St. Louis Sentinels 14 — 166 records
+               DET    STL
+  plays           57     72
+  yards          276    402
+  passYards      100    210
+  rushYards      176    214
+  firstDowns      10     21
+  turnovers        1      1
+  penalties        5      4
+  penaltyYards    32     25
+Passing
+  STL Jordan Gordon          19/33 210 yd 1 TD 1 INT
+  DET Dina Cannon-Newman     16/30 100 yd 0 TD 1 INT
+Rushing
+  STL Carolina Lang          17 car 125 yd 0 TD
+  DET Rita Weaver            21 car 85 yd 0 TD
+  DET Dina Cannon-Newman     1 car 80 yd 1 TD
+  STL Timothy Dawson         10 car 45 yd 1 TD
+  STL Jordan Gordon          6 car 44 yd 0 TD
+  DET Kendrick Miles         5 car 11 yd 0 TD
+Receiving
+  STL Tiana Zamora           3 rec 45 yd 0 TD
+  STL Carolina Lang          3 rec 44 yd 0 TD
+  DET Morgan Rodriguez       3 rec 44 yd 0 TD
+  STL Addison Briggs         4 rec 44 yd 0 TD
+  DET Rita Weaver            6 rec 37 yd 0 TD
+  STL Felicia Tucker         1 rec 22 yd 0 TD
+Decisions
+  DET fourthDown Punted on 4th and 6 at the opponent 40 (win chance 49% vs 50% going for it).
+  STL fourthDown Punted on 4th and 4 at their own 41 (win chance 49% vs 48% going for it).
+  DET adjustment Surge DC: their run game is gashing us; adjusting.
+  DET fourthDown Punted on 4th and 9 at their own 34 (win chance 48% vs 43% going for it).
+  STL tempo      Sentinels go to the hurry-up.
+  STL adjustment Sentinels DC: their run game is gashing us; adjusting.
+  DET fourthDown Went for it on 4th and 2 at the opponent 23 (win chance 35% vs 33% kicking).
+  DET tempo      Surge go to the hurry-up.
+  DET tempo      Surge return to the huddle.
+  STL tempo      Sentinels return to the huddle.
+  STL fourthDown Punted on 4th and 9 at their own 11 (win chance 68% vs 62% going for it).
+  DET fourthDown Went for it on 4th and 1 at their own 47 (win chance 28% vs 24% punting).
+  STL adjustment Sentinels DC: no longer sees that their run game is gashing us.
+  STL fourthDown Went for it on 4th and 3 at the opponent 40 (win chance 78% vs 77% kicking).
+  DET fourthDown Punted on 4th and 7 at their own 43 (win chance 23% vs 21% going for it).
+  DET adjustment Surge head coach overrules the OC: the run game is stalled, but no change.
+  DET adjustment Surge DC: we are getting beaten deep; adjusting at halftime.
+  DET adjustment Surge head coach overrules the DC: their quick game is working, but no change.
+  DET tempo      Surge go to the hurry-up.
+  DET fourthDown Went for it on 4th and 5 at the opponent 35 (win chance 25% vs 25% kicking).
+  DET tempo      Surge return to the huddle.
+  STL tempo      Sentinels go to the hurry-up.
+  STL tempo      Sentinels return to the huddle.
+  STL fourthDown Went for it on 4th and 2 at the opponent 46 (win chance 83% vs 79% punting).
+  DET adjustment Surge DC: no longer sees that we are getting beaten deep.
+  DET fourthDown Punted on 4th and 5 at their own 29 (win chance 2% vs 2% going for it).
+  STL tempo      Sentinels start milking the clock.
+  STL fourthDown Punted on 4th and 14 at the opponent 34 (win chance 98% vs 98% going for it).
+  DET fourthDown Punted on 4th and 4 at their own 10 (win chance 0% vs 0% going for it).
+  DET adjustment Surge OC: the passing game is stalled; adjusting.
+  STL tempo      Sentinels return to the huddle.
+  STL tempo      Sentinels start milking the clock.
+  STL fourthDown Punted on 4th and 10 at the opponent 10 (win chance 100% vs 100% going for it).
+  DET tempo      Surge go to the hurry-up.
+  DET try        Surge go for two (up -8 before the try).
+  STL adjustment Sentinels DC: their run game is gashing us; adjusting.
+  STL fourthDown Went for it on 4th and 2 at their own 41 (win chance 96% vs 99% punting).
+  STL tempo      Sentinels return to the huddle.
+  DET adjustment Surge DC: their quick game is working; adjusting.
+  DET fourthDown Went for it on 4th and 6 at the opponent 37 (win chance 3% vs 2% kicking).
+  STL adjustment Sentinels OC: the blitz is getting home; adjusting.
+  STL tempo      Sentinels start milking the clock.
+  STL tempo      Sentinels return to the huddle.
+  DET timeout    Surge use a timeout to stop the clock (2 left).
+  STL tempo      Sentinels start milking the clock.
+  STL fourthDown Punted on 4th and 14 at their own 33 (win chance 100% vs 97% going for it).
+  DET adjustment Surge DC: our pressure is getting home; adjusting.
+  DET timeout    Surge use a timeout (1 left).
+  DET timeout    Surge use a timeout (0 left).
+  DET fourthDown Punted on 4th and 5 at their own 32 (win chance 0% vs 0% going for it).
+Wrote packages/viewer/public/recordings/demo-main.json
