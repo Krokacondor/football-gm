@@ -26,6 +26,13 @@ const rate = (s: GameState, choice: string) => rateFor(s, choice);
 
 test('fourth and 15 at your own 20 in the first quarter is a punt for everyone', () => { expect(rate(at({ q: 1, clock: 600, spot: 20, distance: 15 }), 'punt')).toBe(1); });
 test('down 2, fourth and 5 at the opponent 20 with 0:04 left: field goal', () => { expect(rate(at({ q: 4, clock: 4, spot: 80, distance: 5, margin: -2 }), 'fieldGoal')).toBe(1); });
+// Final review (plan E): a long kick that wins at the gun is worth trying even when it is below the ordinary in-range floor.
+test('down 2 with 0:03 left: a 58-yard try (about 1 in 3) rather than a hopeless fourth and 10; never a 75-yarder', () => {
+  const p = T.players.find(x => x.position === 'K')!, k60 = makeActor({ ...p, traits: [], ratings: { ...p.ratings, kickPower: 60, kickAccuracy: 60 } }, 'O', 'K', 0, 0, 0);
+  const choose = (spot: number) => Array.from({ length: 100 }, (_, i) => fourthDown({ s: at({ q: 4, clock: 3, spot, distance: 10, margin: -2 }), hc: HCS[i % HCS.length], kicker: k60, punter, offenseRating: 70, rng: createRng(i + 1) }).choice);
+  expect(choose(59).filter(c => c === 'fieldGoal').length).toBeGreaterThanOrEqual(95);
+  expect(choose(42).filter(c => c === 'fieldGoal').length).toBe(0);
+});
 test('down 4 on the last play: never a punt and never a field goal', () => { expect(rate(at({ q: 4, clock: 3, spot: 60, distance: 8, margin: -4 }), 'go')).toBe(1); });
 test('fourth and 1 at midfield splits coaches, and aggressive coaches go more', () => {
   const s = at({ q: 2, clock: 500, spot: 50, distance: 1 }); expect(rate(s, 'go')).toBeGreaterThan(0.2); expect(rate(s, 'go')).toBeLessThan(0.95);

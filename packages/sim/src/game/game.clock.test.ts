@@ -34,9 +34,10 @@ test('nobody snaps on a running clock faster than a 6-second race, and nobody ra
   });
   expect(n).toBeGreaterThan(100);
 });
-test('a touchdown as the period runs out still gets its try before the period ends', () => {
+test('a touchdown as the period runs out still gets its try before the period ends', async () => {
   let found = 0;
   for (let k = 0; k < 150 && found < 1; k++) {   // rare: a few per hundred games
+    await new Promise<void>(r => setImmediate(r));   // final review: up to 150 games in one synchronous stretch timed out vitest's worker RPC
     const g = simulateGame({ league: L, homeId: L.teams[2 * (k % 8)].id, awayId: L.teams[2 * (k % 8) + 1].id, seed: 300 + k });
     g.plays.forEach((p, i) => {
       if (p.kind !== 'play' || p.phase !== 'scrimmage' || p.clockAfter !== 0 || p.score?.kind !== 'touchdown') return;

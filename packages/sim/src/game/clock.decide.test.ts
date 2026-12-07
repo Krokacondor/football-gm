@@ -71,6 +71,13 @@ test('last-second field goal: run the clock to 0:02–0:04 and use a timeout; wi
   expect(lsfg(at(30, true, 1, 0, 2))).toBe('none');
   expect(lsfg(at(6, true, 1, 0, 2))).toBe('timeout');
 });
+test('at the gun in the fourth, down 1–3 or tied, the kick to win is tried from long range (a 58-yarder at about 1 in 3)', () => {
+  const kicker = actorWith({ kickPower: 60, kickAccuracy: 60 }, [], { pos: 'K' });
+  const s = (margin: number, quarter: 2 | 4 = 4) => ({ ...newGame({ openingKick: 'away' }), quarter, clock: 3, running: false, phase: 'scrimmage' as const, possession: 'home' as const, spot: 59, down: 2 as const, distance: 5, score: { home: 20 + margin, away: 20 } });
+  const k = (st: ReturnType<typeof s>) => lastSecondFieldGoal({ s: st, hc: L.coaches[0], rng: createRng(1), side: 'home', kicker });
+  expect(k(s(-2))).toBe('now'); expect(k(s(0))).toBe('now');
+  expect(k(s(-2, 2))).toBe('none');   // end of the first half: the ordinary range
+});
 test('no 59-yarder into a 30 mph wind', () => {
   const s = { ...newGame({ openingKick: 'away' }), quarter: 2 as const, clock: 3, running: false, phase: 'scrimmage' as const, possession: 'home' as const, spot: 58, down: 2 as const, distance: 5, score: { home: 10, away: 10 } };
   const kicker = actorWith({ kickPower: 95, kickAccuracy: 80 }, [], { pos: 'K' });

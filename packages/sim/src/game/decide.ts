@@ -7,6 +7,8 @@ import type { RatingCtx } from '../ratings.js';
 import { fgChance } from '../special/kick.js';
 /** Plan E task 9: a kick is in range when the coach's estimate is at least this (fgRange is now the 50% point of a gradual fall-off, not a cliff). */
 export const FG_IN_RANGE = 0.55;
+/** On the last play of the fourth or overtime, a kick that ties or wins is tried down to this make chance (final review: 55–60-yarders at the gun). */
+export const DESPERATION_FLOOR = 0.1;
 import { RULES } from './rules.js';
 import { other, type GameState, type Side } from './state.js';
 import { winProbability } from './wp.js';
@@ -53,13 +55,13 @@ export function fourthDown(i: FourthDownInput): { choice: FourthChoice; values: 
   // Punt: net 40, a touchback at the 20 at worst for them.
   const punt = wp(after(s, theirBall(s, Math.max(RULES.puntTouchbackTo, 100 - (s.spot + PUNT_NET)))));
   // Field goal: from the hold, 17 yards behind the goal-line distance; a miss is their ball at the spot of the kick or the 20.
-  const yards = 100 - s.spot + 17, make = fgChance(i.kicker, yards, ctx), inRange = make >= FG_IN_RANGE, q = inRange ? make : 0;
+  const margin = s.score[me] - s.score[other(me)], lastPlay = s.quarter >= 4 && s.clock <= PLAY_SECONDS, atTheGun = lastPlay && margin >= -3 && margin <= 0;
+  const yards = 100 - s.spot + 17, make = fgChance(i.kicker, yards, ctx), inRange = make >= (atTheGun ? DESPERATION_FLOOR : FG_IN_RANGE), q = inRange ? make : 0;
   const fieldGoal = q * wp(after(s, { phase: 'kickoff', spot: RULES.kickoffFrom, down: 1, distance: 10 }, 3)) + (1 - q) * wp(after(s, theirBall(s, Math.max(20, 100 - (s.spot - RULES.fgHoldDepth)))));
   const values = { go, punt, fieldGoal };
 
   // Guardrails.
-  const margin = s.score[me] - s.score[other(me)], allowed = new Set<FourthChoice>(['go', 'punt', 'fieldGoal']);
-  const lastPlay = s.quarter >= 4 && s.clock <= PLAY_SECONDS;
+  const allowed = new Set<FourthChoice>(['go', 'punt', 'fieldGoal']);
   if (!inRange) allowed.delete('fieldGoal');
   if (lastPlay && margin < 0) { allowed.delete('punt'); if (margin < -3) allowed.delete('fieldGoal'); }
   if (s.quarter >= 4 && s.clock < 120 && margin < -3 && s.timeouts[me] === 0 && s.clock < 30) allowed.delete('fieldGoal');
@@ -83,7 +85,7 @@ const marginOf = (s: GameState, side: Side) => s.score[side] - s.score[other(sid
 export const halfLeft = (s: GameState) => (s.quarter === 1 || s.quarter === 3 ? s.clock + RULES.quarterSeconds : s.clock);
 const lateHalf = (s: GameState) => s.quarter !== 1 && s.quarter !== 3;
 /** In field-goal range: the kicker's range, or the opponent 40 (a 57-yarder) without one. */
-const inRange = (i: DecideInput) => i.kicker ? fgChance(i.kicker, 100 - i.s.spot + 17, i.ctx ?? { tags: [] }) >= FG_IN_RANGE : 100 - i.s.spot + 17 <= 57;
+const inRange = (i: DecideInput, floor = FG_IN_RANGE) => i.kicker ? fgChance(i.kicker, 100 - i.s.spot + 17, i.ctx ?? { tags: [] }) >= floor : 100 - i.s.spot + 17 <= 57;
 
 /** Spike when trailing or tied with the clock running under 0:40 in range and no timeout to spare; kneel when the opponent cannot stop the clock enough. */
 export function spikeOrKneel(i: DecideInput): 'spike' | 'kneel' | 'none' {
@@ -106,7 +108,8 @@ export function spikeOrKneel(i: DecideInput): 'spike' | 'kneel' | 'none' {
 export const FIRE_DRILL = { from: 25, to: 13, min: 9, max: 12 };
 export function lastSecondFieldGoal(i: DecideInput): 'none' | 'now' | 'timeout' | 'fireDrill' {
   const { s } = i, m = marginOf(s, i.side), late = s.quarter >= 4;
-  if (!lateHalf(s) || s.phase !== 'scrimmage' || !inRange(i) || (late && (m < -3 || m > 0))) return 'none';
+  // In the fourth, once no other play fits (0:08 or less), the kick to tie or win is tried from long range (DESPERATION_FLOOR).
+  if (!lateHalf(s) || s.phase !== 'scrimmage' || !inRange(i, late && s.clock <= 8 ? DESPERATION_FLOOR : FG_IN_RANGE) || (late && (m < -3 || m > 0))) return 'none';
   if (!s.running) return s.clock <= 8 ? 'now' : 'none';
   if (s.timeouts[i.side] > 0) return s.clock <= (late ? 45 : 8) ? 'timeout' : 'none';
   return s.clock <= FIRE_DRILL.from && s.clock >= FIRE_DRILL.to ? 'fireDrill' : 'none';
